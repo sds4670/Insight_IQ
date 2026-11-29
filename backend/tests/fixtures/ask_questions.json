@@ -1,0 +1,25 @@
+{
+  "comment": "10 demo questions for /api/ask on Online Retail. Each has an independent pandas expression (expected value computed OUTSIDE the app). Question texts live ONLY in this file; a grep test proves none appear in any prompt file. The verifier sets up: df (str), inv, stock, qty, price, cust, country, month.",
+  "questions": [
+    {"id": "revenue", "question": "What was our total revenue?",
+     "pandas": "round(float((qty*price).sum()), 2)"},
+    {"id": "customers", "question": "How many customers bought something?",
+     "pandas": "int(cust[(~inv.str.startswith('C')) & (qty>0) & (price>0) & (cust!='')].nunique())"},
+    {"id": "no_customer", "question": "How many sales lines are missing a customer?",
+     "pandas": "int(((~inv.str.startswith('C')) & (qty>0) & (price>0) & (cust=='')).sum())"},
+    {"id": "invoices", "question": "How many invoices are there in total?",
+     "pandas": "int(inv.nunique())"},
+    {"id": "top5_products", "question": "What are the top 5 products by quantity sold?",
+     "pandas": "[str(x) for x in qty.groupby(stock).sum().sort_values(ascending=False).head(5).index]"},
+    {"id": "best_month", "question": "Which month had the highest revenue?",
+     "pandas": "str((qty*price).groupby(month).sum().sort_values(ascending=False).index[0])"},
+    {"id": "aov", "question": "What is the average order value?",
+     "pandas": "round(float((qty*price).sum()) / int(inv.nunique()), 2)"},
+    {"id": "top_country", "question": "Which country brought in the most revenue?",
+     "pandas": "str((qty*price).groupby(country).sum().sort_values(ascending=False).index[0])"},
+    {"id": "cancelled", "question": "How many invoices were cancelled?",
+     "pandas": "int(inv[inv.str.startswith('C')].nunique())"},
+    {"id": "distinct_products", "question": "How many different products are there?",
+     "pandas": "int(stock.nunique())"}
+  ]
+}

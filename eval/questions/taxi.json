@@ -1,0 +1,27 @@
+{
+  "dataset": "taxi",
+  "source": "data/eval/taxi.csv",
+  "note": "revenue = trip_total; an answer via fare is graded 'ambiguous', not failed.",
+  "questions": [
+    {"id": "taxi_trips", "question": "How many trips were there in total?",
+     "grade": "count", "value": "len(df)"},
+    {"id": "taxi_revenue", "question": "What was the total revenue?",
+     "grade": "numeric_ambiguous",
+     "value": "float(pd.to_numeric(df['trip_total'], errors='coerce').sum())",
+     "alt": "float(pd.to_numeric(df['fare'], errors='coerce').sum())"},
+    {"id": "taxi_avg_fare", "question": "What was the average fare per trip?",
+     "grade": "numeric", "value": "float(pd.to_numeric(df['fare'], errors='coerce').mean())"},
+    {"id": "taxi_top_payment", "question": "Which payment type is most common?",
+     "grade": "top1", "series": "df['payment_type'].value_counts()"},
+    {"id": "taxi_top_company", "question": "Which taxi company had the highest total revenue?",
+     "grade": "top1",
+     "series": "pd.to_numeric(df['trip_total'], errors='coerce').groupby(df['company']).sum()"},
+    {"id": "taxi_cc_share", "question": "What share of trips were paid by credit card?",
+     "grade": "numeric", "value": "float(df['payment_type'].eq('Credit Card').mean() * 100)"},
+    {"id": "taxi_avg_miles", "question": "What was the average trip distance in miles?",
+     "grade": "numeric", "value": "float(pd.to_numeric(df['trip_miles'], errors='coerce').mean())"},
+    {"id": "taxi_busiest_day", "question": "Which day had the most trips?",
+     "grade": "top1",
+     "series": "pd.to_datetime(df['trip_start_timestamp']).dt.date.astype(str).value_counts()"}
+  ]
+}

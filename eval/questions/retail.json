@@ -1,0 +1,17 @@
+{
+  "dataset": "retail",
+  "source": "data/online_retail.csv",
+  "note": "Expected values reuse backend/tests/fixtures/ask_questions.json (the stored 10).",
+  "questions": [
+    {"id": "revenue", "question": "What was our total revenue?", "grade": "numeric"},
+    {"id": "customers", "question": "How many customers bought something?", "grade": "count"},
+    {"id": "no_customer", "question": "How many sales lines are missing a customer?", "grade": "count"},
+    {"id": "invoices", "question": "How many invoices are there in total?", "grade": "count"},
+    {"id": "top5_products", "question": "What are the top 5 products by quantity sold?", "grade": "topN", "n": 5},
+    {"id": "best_month", "question": "Which month had the highest revenue?", "grade": "top1"},
+    {"id": "aov", "question": "What is the average order value?", "grade": "numeric"},
+    {"id": "top_country", "question": "Which country brought in the most revenue?", "grade": "top1"},
+    {"id": "cancelled", "question": "How many invoices were cancelled?", "grade": "count"},
+    {"id": "distinct_products", "question": "How many different products are there?", "grade": "count"}
+  ]
+}

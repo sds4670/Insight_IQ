@@ -1,0 +1,37 @@
+{
+  "comment": "Demo metrics A/B/C on Online Retail and 12 questions (6 direct, 6 paraphrased), each mapped to the metric that should appear in the top-6 retrieved docs. Used by scripts/verify_p2.py and tests/test_retrieval.py.",
+  "metrics": {
+    "A": {
+      "name": "Net revenue (GBP)",
+      "description": "Total sales value: quantity times unit price, summed over every line.",
+      "sql": "SELECT SUM(TRY_CAST(Quantity AS DOUBLE)*TRY_CAST(UnitPrice AS DOUBLE)) AS net_revenue FROM data",
+      "currency": "GBP"
+    },
+    "B": {
+      "name": "Customers who bought something",
+      "description": "Distinct customers with at least one real purchase (not a cancellation).",
+      "sql": "SELECT COUNT(DISTINCT CustomerID) FROM data WHERE InvoiceNo NOT LIKE 'C%' AND TRY_CAST(Quantity AS DOUBLE)>0 AND TRY_CAST(UnitPrice AS DOUBLE)>0",
+      "currency": null
+    },
+    "C": {
+      "name": "Sales lines without a customer",
+      "description": "Purchase lines that have no customer id attached.",
+      "sql": "SELECT COUNT(*) FROM data WHERE InvoiceNo NOT LIKE 'C%' AND TRY_CAST(Quantity AS DOUBLE)>0 AND TRY_CAST(UnitPrice AS DOUBLE)>0 AND CustomerID IS NULL",
+      "currency": null
+    }
+  },
+  "questions": [
+    {"q": "Net revenue", "expect": "A", "kind": "direct"},
+    {"q": "Total net revenue in GBP", "expect": "A", "kind": "direct"},
+    {"q": "Customers who bought something", "expect": "B", "kind": "direct"},
+    {"q": "Number of customers who bought something", "expect": "B", "kind": "direct"},
+    {"q": "Sales lines without a customer", "expect": "C", "kind": "direct"},
+    {"q": "Count of sales lines without a customer", "expect": "C", "kind": "direct"},
+    {"q": "how much money did we make", "expect": "A", "kind": "paraphrased"},
+    {"q": "what were our total sales", "expect": "A", "kind": "paraphrased"},
+    {"q": "number of buyers", "expect": "B", "kind": "paraphrased"},
+    {"q": "how many distinct paying customers", "expect": "B", "kind": "paraphrased"},
+    {"q": "orders missing a customer id", "expect": "C", "kind": "paraphrased"},
+    {"q": "line items with no customer attached", "expect": "C", "kind": "paraphrased"}
+  ]
+}

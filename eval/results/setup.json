@@ -1,0 +1,234 @@
+{
+  "model": "openai/gpt-oss-120b",
+  "temperature": 0,
+  "date": "2026-11-29",
+  "prompt_version": "sql-grounding-v3",
+  "workflow_version": "bounded-repair-v3",
+  "confirmed": {
+    "retail": [
+      {
+        "name": "InvoiceNo",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "StockCode",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "Description",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "Quantity",
+        "sql_type": "BIGINT",
+        "unit": "count",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "InvoiceDate",
+        "sql_type": "TIMESTAMP",
+        "unit": "none",
+        "currency": null,
+        "date_format": "iso_datetime"
+      },
+      {
+        "name": "UnitPrice",
+        "sql_type": "DOUBLE",
+        "unit": "money",
+        "currency": "GBP",
+        "date_format": null
+      },
+      {
+        "name": "CustomerID",
+        "sql_type": "BIGINT",
+        "unit": "count",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "Country",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      }
+    ],
+    "taxi": [
+      {
+        "name": "trip_id",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "taxi_id",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "trip_start_timestamp",
+        "sql_type": "TIMESTAMP",
+        "unit": "none",
+        "currency": null,
+        "date_format": "iso_datetime"
+      },
+      {
+        "name": "trip_end_timestamp",
+        "sql_type": "TIMESTAMP",
+        "unit": "none",
+        "currency": null,
+        "date_format": "iso_datetime"
+      },
+      {
+        "name": "trip_seconds",
+        "sql_type": "BIGINT",
+        "unit": "count",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "trip_miles",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "pickup_census_tract",
+        "sql_type": "BIGINT",
+        "unit": "count",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "dropoff_census_tract",
+        "sql_type": "BIGINT",
+        "unit": "count",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "pickup_community_area",
+        "sql_type": "BIGINT",
+        "unit": "count",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "dropoff_community_area",
+        "sql_type": "BIGINT",
+        "unit": "count",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "fare",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "tips",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "tolls",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "extras",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "trip_total",
+        "sql_type": "DOUBLE",
+        "unit": "money",
+        "currency": "USD",
+        "date_format": null
+      },
+      {
+        "name": "payment_type",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "company",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "pickup_centroid_latitude",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "pickup_centroid_longitude",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "pickup_centroid_location",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "dropoff_centroid_latitude",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "dropoff_centroid_longitude",
+        "sql_type": "DOUBLE",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      },
+      {
+        "name": "dropoff_centroid_location",
+        "sql_type": "VARCHAR",
+        "unit": "none",
+        "currency": null,
+        "date_format": null
+      }
+    ]
+  },
+  "date_findings": {
+    "retail": [],
+    "taxi": []
+  }
+}

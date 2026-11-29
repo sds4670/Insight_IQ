@@ -1,0 +1,119 @@
+{
+  "retail": {
+    "revenue": {
+      "grade": "numeric",
+      "expected": 9747747.934
+    },
+    "customers": {
+      "grade": "count",
+      "expected": 4338
+    },
+    "no_customer": {
+      "grade": "count",
+      "expected": 132220
+    },
+    "invoices": {
+      "grade": "count",
+      "expected": 25900
+    },
+    "top5_products": {
+      "grade": "topN",
+      "expected": [
+        "22197",
+        "84077",
+        "85099B",
+        "85123A",
+        "84879"
+      ]
+    },
+    "best_month": {
+      "grade": "top1",
+      "expected": "2011-11"
+    },
+    "aov": {
+      "grade": "numeric",
+      "expected": 376.3609240926641,
+      "alt": 513.5353350057893
+    },
+    "top_country": {
+      "grade": "top1",
+      "expected": "United Kingdom"
+    },
+    "cancelled": {
+      "grade": "count",
+      "expected": 3836
+    },
+    "distinct_products": {
+      "grade": "count",
+      "expected": 4070
+    }
+  },
+  "taxi": {
+    "taxi_trips": {
+      "grade": "count",
+      "expected": 83738
+    },
+    "taxi_revenue": {
+      "grade": "numeric_ambiguous",
+      "expected": 2210894.55,
+      "alt": 1816134.6600000001
+    },
+    "taxi_avg_fare": {
+      "grade": "numeric",
+      "expected": 21.71033507465363
+    },
+    "taxi_top_payment": {
+      "grade": "top1",
+      "expected": "Cash"
+    },
+    "taxi_top_company": {
+      "grade": "top1",
+      "expected": "Flash Cab"
+    },
+    "taxi_cc_share": {
+      "grade": "numeric",
+      "expected": 32.09773340657766
+    },
+    "taxi_avg_miles": {
+      "grade": "numeric",
+      "expected": 6.54986398051064
+    },
+    "taxi_busiest_day": {
+      "grade": "top1",
+      "expected": "2023-01-05"
+    }
+  },
+  "payroll": {
+    "pay_records": {
+      "grade": "count",
+      "expected": 49996
+    },
+    "pay_avg_salary": {
+      "grade": "trap"
+    },
+    "pay_median_annual": {
+      "grade": "numeric",
+      "expected": 67983.0
+    },
+    "pay_top_agency": {
+      "grade": "top1",
+      "expected": "POLICE DEPARTMENT"
+    },
+    "pay_total_ot": {
+      "grade": "numeric",
+      "expected": 582663792.38
+    },
+    "pay_top_title": {
+      "grade": "top1",
+      "expected": "POLICE OFFICER"
+    },
+    "pay_hired_2022": {
+      "grade": "count",
+      "expected": 4680
+    },
+    "pay_avg_gross": {
+      "grade": "numeric",
+      "expected": 57697.95917653412
+    }
+  }
+}

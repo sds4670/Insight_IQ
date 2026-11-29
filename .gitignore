@@ -1,0 +1,20 @@
+# Python
+.venv*/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+
+# App data & models
+data/
+models/
+
+# Backups & screenshots
+.backups/
+screenshots/
+test-results/
+playwright-report/
+
+# Env
+.env

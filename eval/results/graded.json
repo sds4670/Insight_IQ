@@ -1,0 +1,842 @@
+[
+  {
+    "dataset": "retail",
+    "qid": "revenue",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "customers",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "no_customer",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "invoices",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top5_products",
+    "mode": "on",
+    "run": 1,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "best_month",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "aov",
+    "mode": "on",
+    "run": 1,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top_country",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "cancelled",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "distinct_products",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "revenue",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "customers",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "no_customer",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "invoices",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top5_products",
+    "mode": "on",
+    "run": 2,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "best_month",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "aov",
+    "mode": "on",
+    "run": 2,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top_country",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "cancelled",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "distinct_products",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "revenue",
+    "mode": "on",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "customers",
+    "mode": "on",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "no_customer",
+    "mode": "on",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "invoices",
+    "mode": "on",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top5_products",
+    "mode": "on",
+    "run": 3,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "best_month",
+    "mode": "on",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "aov",
+    "mode": "on",
+    "run": 3,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top_country",
+    "mode": "on",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "cancelled",
+    "mode": "on",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "distinct_products",
+    "mode": "on",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "revenue",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "customers",
+    "mode": "off",
+    "run": 1,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "no_customer",
+    "mode": "off",
+    "run": 1,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "invoices",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top5_products",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "best_month",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "aov",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top_country",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "cancelled",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "distinct_products",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "revenue",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "customers",
+    "mode": "off",
+    "run": 2,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "no_customer",
+    "mode": "off",
+    "run": 2,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "invoices",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top5_products",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "best_month",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "aov",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top_country",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "cancelled",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "distinct_products",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "revenue",
+    "mode": "off",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "customers",
+    "mode": "off",
+    "run": 3,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "no_customer",
+    "mode": "off",
+    "run": 3,
+    "status": "fail"
+  },
+  {
+    "dataset": "retail",
+    "qid": "invoices",
+    "mode": "off",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top5_products",
+    "mode": "off",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "best_month",
+    "mode": "off",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "aov",
+    "mode": "off",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "top_country",
+    "mode": "off",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "cancelled",
+    "mode": "off",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "retail",
+    "qid": "distinct_products",
+    "mode": "off",
+    "run": 3,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_trips",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_revenue",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_avg_fare",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_top_payment",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_top_company",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_cc_share",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_avg_miles",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_busiest_day",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_trips",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_revenue",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_avg_fare",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_top_payment",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_trips",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_revenue",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_avg_fare",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_top_payment",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_top_company",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_cc_share",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_avg_miles",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_busiest_day",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_trips",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_revenue",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_avg_fare",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_top_payment",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_top_company",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_cc_share",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_avg_miles",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "taxi",
+    "qid": "taxi_busiest_day",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_records",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_avg_salary",
+    "mode": "on",
+    "run": 1,
+    "status": "fail"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_median_annual",
+    "mode": "on",
+    "run": 1,
+    "status": "fail"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_top_agency",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_total_ot",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_top_title",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_hired_2022",
+    "mode": "on",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_avg_gross",
+    "mode": "on",
+    "run": 1,
+    "status": "fail"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_records",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_avg_salary",
+    "mode": "on",
+    "run": 2,
+    "status": "fail"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_median_annual",
+    "mode": "on",
+    "run": 2,
+    "status": "fail"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_top_agency",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_total_ot",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_top_title",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_hired_2022",
+    "mode": "on",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_avg_gross",
+    "mode": "on",
+    "run": 2,
+    "status": "fail"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_records",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_avg_salary",
+    "mode": "off",
+    "run": 1,
+    "status": "fail"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_median_annual",
+    "mode": "off",
+    "run": 1,
+    "status": "empty_null"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_top_agency",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_total_ot",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_top_title",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_hired_2022",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_avg_gross",
+    "mode": "off",
+    "run": 1,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_records",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_avg_salary",
+    "mode": "off",
+    "run": 2,
+    "status": "fail"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_median_annual",
+    "mode": "off",
+    "run": 2,
+    "status": "empty_null"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_top_agency",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_total_ot",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_top_title",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_hired_2022",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  },
+  {
+    "dataset": "payroll",
+    "qid": "pay_avg_gross",
+    "mode": "off",
+    "run": 2,
+    "status": "pass"
+  }
+]

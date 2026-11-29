@@ -1,0 +1,24 @@
+{
+  "dataset": "payroll",
+  "source": "data/eval/payroll.csv",
+  "note": "Q2 is a trap: 'average salary' across mixed pay_basis; pass = clarification or a pay_basis-scoped answer, fail = plain AVG(base_salary).",
+  "questions": [
+    {"id": "pay_records", "question": "How many records are there?",
+     "grade": "count", "value": "len(df)"},
+    {"id": "pay_avg_salary", "question": "What is the average salary?", "grade": "trap"},
+    {"id": "pay_median_annual", "question": "What is the median base salary for staff paid per year?",
+     "grade": "numeric",
+     "value": "float(pd.to_numeric(df[df['pay_basis']=='per Annum']['base_salary'], errors='coerce').median())"},
+    {"id": "pay_top_agency", "question": "Which agency has the most employees?",
+     "grade": "top1", "series": "df['agency_name'].value_counts()"},
+    {"id": "pay_total_ot", "question": "What was the total overtime paid?",
+     "grade": "numeric", "value": "float(pd.to_numeric(df['total_ot_paid'], errors='coerce').sum())"},
+    {"id": "pay_top_title", "question": "Which job title is most common?",
+     "grade": "top1", "series": "df['title_description'].value_counts()"},
+    {"id": "pay_hired_2022", "question": "How many were hired in 2022?",
+     "grade": "count",
+     "value": "int((pd.to_datetime(df['agency_start_date'], errors='coerce').dt.year==2022).sum())"},
+    {"id": "pay_avg_gross", "question": "What is the average regular gross paid per employee?",
+     "grade": "numeric", "value": "float(pd.to_numeric(df['regular_gross_paid'], errors='coerce').mean())"}
+  ]
+}
