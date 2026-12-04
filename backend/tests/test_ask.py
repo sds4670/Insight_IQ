@@ -31,7 +31,7 @@ def test_saved_metric_named_exactly_runs_unchanged(client, ds):
     r = client.post("/api/ask", json={"dataset_id": ds, "question": "Net revenue"}).json()
     assert r["sql"] == NET_REVENUE
     assert r["currency"] == "GBP"
-    assert r["versions"] == {"prompt": "sql-grounding-v3", "workflow": "bounded-repair-v3"}
+    assert r["versions"] == {"prompt": "sql-grounding-v5", "workflow": "bounded-repair-v3"}
 
 
 def test_mock_plan_single_value_answer(client, ds, monkeypatch):

@@ -51,6 +51,15 @@ def file_hash_of(content_version: str | None) -> str:
     return (content_version or "").split(":", 1)[0]
 
 
+def category_hash(share_category_values: bool, shared: dict[str, list[str]] | None) -> str:
+    """C1: fingerprint of the category-sharing setting plus the exact value names that
+    would be shared. Appended to content_version so toggling the setting, unticking a
+    column, or a change in the shared values invalidates the SQL cache."""
+    rows = {k: shared[k] for k in sorted(shared)} if shared else {}
+    return _sha("cat", "1" if share_category_values else "0",
+                json.dumps(rows, sort_keys=True, default=str))
+
+
 def definitions_hash(metrics: list[dict], columns: list[dict]) -> str:
     m = json.dumps(
         sorted(({"name": x.get("name"), "sql": x.get("sql"), "currency": x.get("currency")}

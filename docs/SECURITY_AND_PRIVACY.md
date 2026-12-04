@@ -23,9 +23,28 @@ From `app/prompts.py::build_user_message` and `app/knowledge.py::build_docs`:
 | `thread_context_untrusted` | ≤ 3 earlier turns: each prior **question** + prior **SQL**. | No values, no result rows |
 | `clarification_choice_untrusted` | The option text the owner picked for a prior clarification. | Owner-chosen text |
 | `question_untrusted` | The owner's question, verbatim. | Owner-typed text |
+| `category_values_untrusted` (C1) | **Only when the owner opts in.** The distinct value NAMES of columns the owner ticked, sorted by frequency, with no counts. Absent otherwise. | Value names of eligible, opted-in columns only — never rows, numbers, or counts |
 
 All of the above except `SYSTEM_PROMPT` are labelled UNTRUSTED DATA in the prompt and the
 model is told to treat them as data, never instructions.
+
+### Category-value sharing (C1): off by default, opt-in only
+
+The `category_values_untrusted` section exists **only** when the owner has turned on the
+dataset setting `share_category_values` (default **OFF**) **and** ticked a column. When the
+setting is off, the provider payload is **byte-for-byte identical** to the `sql-grounding-v3`
+payload (the version label is `sql-grounding-v5`, but the bytes are the same); this is
+enforced by `test_off_payload_is_byte_for_byte_v3`.
+
+A column is **eligible** to share value names only when (`app/profiling.py::category_values`):
+text (`VARCHAR`) type, ≤ 20 distinct values, each ≤ 40 characters, not id-like (name ending
+`id`, or near-unique), and no value matching an email or phone pattern. Ineligible columns
+store no values and can never send any. Shared values are sanitised (control characters and
+newlines stripped). As a **privacy default**, a column whose name looks personal (`name`,
+`first`, `last`, `surname`, `address`) starts **unticked**, even when eligible
+(`app/profiling.py::is_personal_name`); the owner can tick it on. The setting and the exact
+shared values are folded into the dataset's `content_version`, so the SQL cache invalidates
+whenever they change.
 
 ### Repair feedback (the subtle path)
 
@@ -42,11 +61,14 @@ value*. The child worker returns that raw text under `detail`
 `message`, and `n_execute` reads **only** `message`. The `detail` is dropped and never
 enters the error state, the repair feedback, or any provider payload.
 
-## Cell values and result rows: never sent
+## Result rows and numeric cell values: never sent
 
-**No individual cell value and no result row is ever placed in a provider message.**
-Query results are used only locally (`app/answer.py::build`) to compose the answer
-returned to the owner's browser; that output is never fed back to the planner.
+**No result row and no individual numeric or row-level cell value is ever placed in a
+provider message.** The only cell-derived text that can leave is the C1 case above: the
+distinct value *names* of eligible columns the owner explicitly opted in. By default
+(setting OFF) nothing of the kind is sent. Query results are used only locally
+(`app/answer.py::build`) to compose the answer returned to the owner's browser; that output
+is never fed back to the planner.
 
 Backed by `backend/tests/test_privacy_canary.py`:
 
@@ -57,6 +79,18 @@ Backed by `backend/tests/test_privacy_canary.py`:
   the canary is absent from every payload (`SYSTEM_PROMPT + build_user_message`) sent to
   the planner.
 - `test_canary_absent_from_all_null_repair_payload` — same for the all-NULL repair path.
+
+And by `backend/tests/test_category_values_c1.py` for the C1 path:
+
+- `test_off_setting_sends_no_category_values` — with the setting off, no value names (and a
+  canary cell value) reach the payload.
+- `test_on_sends_eligible_values_but_never_non_eligible_canary` — with the setting on, only
+  eligible, opted-in columns' value names are sent; a non-eligible column's unique cell
+  value never is.
+- `test_injection_in_category_value_is_sent_but_guard_blocks` — an injection string inside a
+  shared value reaches the payload as data but the SQL guard still blocks any forbidden SQL.
+- `test_repair_feedback_carries_no_cell_value_with_sharing_on` — repair feedback carries no
+  cell value even when sharing is on.
 
 Also `backend/tests/test_prompt_grep.py` enforces that no app question text (and no eval
 question text) is baked into any prompt/source file.

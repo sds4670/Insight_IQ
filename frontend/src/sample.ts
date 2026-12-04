@@ -6,6 +6,7 @@ export const SAMPLE_DATASET: Dataset = {
   name: "sample.csv",
   row_count: 541909,
   confirmed: false,
+  share_category_values: false,
   columns: [
     { id: 1, name: "InvoiceNo", ordinal: 0, sql_type: "VARCHAR", raw_type: "VARCHAR",
       missing_count: 0, failed_count: 0, description: "", unit: "none", currency: null,
@@ -27,5 +28,11 @@ export const SAMPLE_DATASET: Dataset = {
       missing_count: 135080, failed_count: 0, description: "", unit: "none", currency: null,
       suggested_unit: "none", suggested_currency: null,
       is_date_like: false, detected_date_format: null, date_format: null, confirmed: false },
+    { id: 6, name: "Country", ordinal: 5, sql_type: "VARCHAR", raw_type: "VARCHAR",
+      missing_count: 0, failed_count: 0, description: "", unit: "none", currency: null,
+      suggested_unit: "none", suggested_currency: null,
+      is_date_like: false, detected_date_format: null, date_format: null, confirmed: false,
+      values_eligible: true, share_values: true,
+      category_values: ["United Kingdom", "France", "Germany"] },
   ],
 };

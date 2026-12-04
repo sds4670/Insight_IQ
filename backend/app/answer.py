@@ -114,8 +114,80 @@ def classify(columns: list[str], rows: list[list]) -> str:
     return "series" if (temporal and len(rows) > 1) else "list"
 
 
+def _unwrap(e: exp.Expression) -> exp.Expression:
+    """Strip ROUND(...)/CAST(...)/parens around a measure so a share can still apply."""
+    while True:
+        if isinstance(e, (exp.Paren, exp.Cast, exp.TryCast)):
+            e = e.this
+        elif isinstance(e, exp.Func) and e.sql_name().upper() == "ROUND" and e.this is not None:
+            e = e.this
+        else:
+            return e
+
+
+def _share_eligible(sql: str, col_meta: dict) -> bool:
+    """A top-as-share-of-total line is only honest when the measure is an additive count
+    of the whole result: a bare SUM, COUNT(*) or COUNT(col) (optionally ROUND/CAST-wrapped)
+    with no LIMIT. Never COUNT(DISTINCT), AVG/MIN/MAX/MEDIAN, a ratio like SUM(a)/SUM(b), or
+    a SUM of a confirmed percent column. (A successful result is never truncated: the worker
+    errors past 1,000 rows rather than cutting the set.)"""
+    try:
+        stmt = sqlglot.parse_one(sql, read="duckdb")
+    except Exception:
+        return False
+    if not isinstance(stmt, exp.Select) or stmt.args.get("limit") is not None:
+        return False
+    measure = stmt.expressions[-1] if stmt.expressions else None
+    agg = _unwrap(measure.this if isinstance(measure, exp.Alias) else measure) if measure else None
+    if isinstance(agg, exp.Count):
+        return not (agg.args.get("distinct") or isinstance(agg.this, exp.Distinct))
+    if isinstance(agg, exp.Sum):
+        col = _only_column_or_cast(agg.this)
+        c = col_meta.get(col.name) if col is not None else None
+        return not (c and c.get("unit") == "percent")   # never sum a percent column
+    return False
+
+
+def explain_and_next(sql: str, columns: list[str], rows: list[list], shape: str,
+                     col_meta: dict, value_label: str, currency: str | None,
+                     categories: list[str]) -> tuple[list[str], list[str]]:
+    """Deterministic, fact-only explain lines + up to 3 next-question templates.
+    Every number in an explain line is computed here from the executed rows."""
+    categories = categories or []
+    grp = columns[0] if columns else None
+    date_present = any((m or {}).get("date_format") for m in col_meta.values())
+    explain: list[str] = []
+    topname = None
+    grouped = shape in ("list", "series") and len(rows) >= 2
+    if grouped:
+        pairs = [(str(r[0]), r[len(columns) - 1]) for r in rows]
+        vals = [v for _, v in pairs]
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+            n, total = len(pairs), sum(vals)
+            top, bot = max(pairs, key=lambda p: p[1]), min(pairs, key=lambda p: p[1])
+            topname = top[0]
+            explain.append(f"{n} groups in total.")
+            explain.append(f"Highest: {top[0]} at {_fmt_number(top[1], currency)}.")
+            explain.append(f"Lowest: {bot[0]} at {_fmt_number(bot[1], currency)}.")
+            if total > 0 and _share_eligible(sql, col_meta):
+                share = round(top[1] / total * 100, 1)
+                explain.append(f"{top[0]} is {share}% of the total {_fmt_number(total, currency)}.")
+            explain.append(f"On average each group has {_fmt_number(total / n, currency)}.")
+
+    nqs: list[str] = []
+    others = [c for c in categories if c != grp]
+    if others:
+        nqs.append(f"{value_label} by {_humanize(others[0])}")
+    if date_present and topname:
+        nqs.append(f"{value_label} for {topname} by month")
+    if grouped and grp:
+        nqs.append(f"Which {_humanize(grp)} has the lowest {value_label.lower()}?")
+    return explain, nqs[:3]
+
+
 def build(sql: str, explanation: str, result: dict, col_meta: dict,
-          saved_metrics: list[dict], label: str | None) -> dict:
+          saved_metrics: list[dict], label: str | None,
+          categories: list[str] | None = None) -> dict:
     columns, rows = result["columns"], result["rows"]
     shape = classify(columns, rows)
     currency = currency_for(sql, col_meta, saved_metrics)
@@ -148,10 +220,14 @@ def build(sql: str, explanation: str, result: dict, col_meta: dict,
         chart = {"type": "line", "x": columns[0], "y": columns[val_i],
                  "data": [{"name": n, "value": v} for n, v in pts]}
 
+    explain, next_questions = explain_and_next(
+        sql, columns, rows, shape, col_meta, value_label, currency, categories)
     return {
         "sentence": sentence,
         "chart": chart,
         "sql": sql,
         "explanation": explanation,
         "currency": currency,
+        "explain": explain,
+        "next_questions": next_questions,
     }

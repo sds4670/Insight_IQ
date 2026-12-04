@@ -18,8 +18,12 @@ export default function LeftPanel({
     setBusy(true);
     setError(null);
     try {
-      const ds = await uploadDataset(projectId, file);
-      onUploaded?.(ds);
+      const res = await uploadDataset(projectId, file);
+      if ("needs_sheet" in res) {
+        setError("This Excel file has multiple sheets — import it from the Datasets page to pick one.");
+        return;
+      }
+      onUploaded?.(res);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed.");
     } finally {
@@ -35,13 +39,13 @@ export default function LeftPanel({
         htmlFor="file"
         className="mt-3 block w-full cursor-pointer rounded border border-dashed border-gray-300 p-4 text-center text-gray-600 hover:border-accent focus-within:ring-2 focus-within:ring-accent"
       >
-        {busy ? "Uploading…" : "Add a CSV file"}
+        {busy ? "Uploading…" : "Add a CSV or Excel file"}
       </label>
       <input
         id="file"
         ref={inputRef}
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,text/csv,.xlsx"
         className="sr-only"
         onChange={(e) => e.target.files?.[0] && onPick(e.target.files[0])}
       />

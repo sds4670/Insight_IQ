@@ -30,9 +30,20 @@ def init_catalog(catalog_path: str, schema_version: int) -> None:
 
 # Additive, idempotent in-place upgrades (no data loss). v2 added date columns to
 # `columns`; v3 added `datasets.content_version` (the `sql_cache` table is created by
-# Base.metadata.create_all in init_catalog). Each ALTER is guarded by a column check,
-# so this is safe to run on every start and upgrades v1 or v2 straight to the target.
+# Base.metadata.create_all in init_catalog); v5 added the C1 category-sharing columns;
+# v6 added the charts / dashboards / dashboard_items tables (also created by create_all,
+# so the only v6 migration step is the version bump). Each ALTER is guarded by a column
+# check, so this is safe to run on every start and upgrades any older version to the target.
 _V2_COLUMNS = ("detected_date_format", "date_format")
+# C1 (v5): each is (table, column, "TYPE [DEFAULT ...]"). Added only when absent.
+_V5_COLUMNS = (
+    ("columns", "share_values", "BOOLEAN DEFAULT 1"),
+    ("columns", "values_eligible", "BOOLEAN DEFAULT 0"),
+    ("columns", "category_values", "VARCHAR"),
+    ("datasets", "share_category_values", "BOOLEAN DEFAULT 0"),
+)
+# XLSX-1 (v7): source file hash (xlsx bytes) kept alongside the produced-CSV content_version.
+_V7_COLUMNS = (("datasets", "source_file_hash", "VARCHAR"),)
 
 
 def _table_columns(conn, table: str) -> set[str]:
@@ -54,6 +65,10 @@ def migrate_catalog(catalog_path: str, target_version: int) -> None:
             datasets = _table_columns(conn, "datasets")
             if datasets and "content_version" not in datasets:
                 conn.execute(text("ALTER TABLE datasets ADD COLUMN content_version VARCHAR"))
+            for table, name, decl in (*_V5_COLUMNS, *_V7_COLUMNS):
+                existing = _table_columns(conn, table)
+                if existing and name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {decl}"))
             conn.execute(text("UPDATE schema_version SET version = :v"), {"v": target_version})
     finally:
         engine.dispose()

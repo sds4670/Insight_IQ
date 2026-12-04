@@ -13,8 +13,12 @@ models/
 # Backups & screenshots
 .backups/
 screenshots/
+.screenshots/
 test-results/
 playwright-report/
 
 # Env
 .env
+
+# UI-1 polish screenshots (not tracked)
+docs/screenshots/

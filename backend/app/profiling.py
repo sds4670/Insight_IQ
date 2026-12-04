@@ -4,6 +4,7 @@ Casts for the typed view and the failed-conversion count both use DuckDB
 TRY_CAST, so the count always matches what the typed `data` view produces.
 """
 
+import re
 from pathlib import Path
 
 import duckdb
@@ -11,6 +12,75 @@ import duckdb
 MONEY_HINTS = ("price", "amount", "cost", "revenue", "total")
 PERCENT_HINTS = ("percent", "pct", "rate")
 _CHUNK = 1024 * 1024
+
+# C1: category-value sharing. A column is eligible to share its distinct value NAMES
+# only when it is short-text with few, short, non-identifying, non-contact values.
+MAX_CAT_VALUES = 20
+MAX_CAT_LEN = 40
+_PERSONAL_HINTS = ("name", "first", "last", "surname", "address")
+_EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+_PHONE_RE = re.compile(r"^[+()\-.\s0-9]{7,}$")
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_WS_RE = re.compile(r"\s+")
+
+
+def sanitize_category_value(s: str) -> str:
+    """Strip control characters / newlines / tabs and collapse whitespace."""
+    return _WS_RE.sub(" ", _CTRL_RE.sub(" ", s or "")).strip()
+
+
+def is_personal_name(col: str) -> bool:
+    """Name suggests personal data -> the per-column share tick defaults OFF (privacy)."""
+    low = col.lower()
+    return any(h in low for h in _PERSONAL_HINTS)
+
+
+def _looks_contact(v: str) -> bool:
+    if _EMAIL_RE.search(v):
+        return True
+    digits = sum(ch.isdigit() for ch in v)
+    return digits >= 7 and bool(_PHONE_RE.match(v))
+
+
+def category_values(duckdb_path: str, col: str, sql_type: str) -> tuple[bool, list[str]]:
+    """Return (eligible, values). Eligible = short-text column with <=20 distinct values,
+    each <=40 chars, not id-like, and no email/phone-looking value. Values are the distinct
+    NAMES sorted by frequency desc then value asc (no counts), sanitised and de-duplicated.
+    Ineligible columns return (False, [])."""
+    if sql_type != "VARCHAR":
+        return False, []
+    con = _connect(duckdb_path)
+    try:
+        c = _q(col)
+        nonmiss = con.execute(
+            f"SELECT count(*) FROM raw WHERE {_nonmissing(col)}"
+        ).fetchone()[0]
+        if nonmiss == 0:
+            return False, []
+        rows = con.execute(
+            f"SELECT trim({c}) AS v, count(*) AS n FROM raw WHERE {_nonmissing(col)} "
+            f"GROUP BY trim({c}) ORDER BY n DESC, v ASC LIMIT {MAX_CAT_VALUES + 1}"
+        ).fetchall()
+    finally:
+        con.close()
+    if len(rows) > MAX_CAT_VALUES:          # more than 20 distinct values
+        return False, []
+    distinct = len(rows)
+    raw_values = [r[0] for r in rows]
+    if any(len(v) > MAX_CAT_LEN for v in raw_values):
+        return False, []
+    low = col.lower().strip()
+    name_id = low.endswith("id") and low != "id"
+    if name_id or (distinct / nonmiss >= 0.95):   # id-like: name hint or near-unique
+        return False, []
+    if any(_looks_contact(v) for v in raw_values):
+        return False, []
+    out: list[str] = []
+    for v in raw_values:                    # sanitise, keep frequency order, de-dup
+        s = sanitize_category_value(v)
+        if s and s not in out:
+            out.append(s)
+    return True, out
 
 # Candidate strptime formats per date family (date-only and with time). A column
 # belongs to a family only when EVERY non-missing value parses under one of them.

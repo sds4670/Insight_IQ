@@ -10,10 +10,12 @@ makes DuckDB raise a conversion error that *contains the cell value*. We prove:
 If the canary ever appeared in a captured payload this test would fail, and the audit
 doc must not claim "no cell values leave".
 """
+import json
+
 import pytest
 from conftest import default_project_id, upload_csv
 
-from app import llm, prompts, worker
+from app import charts, llm, prompts, worker
 from app.db import get_sessionmaker
 from app.models import Dataset
 
@@ -88,3 +90,38 @@ def test_canary_absent_from_all_null_repair_payload(client, monkeypatch):
     for payload in captured:
         assert CANARY not in payload
     assert CANARY not in (r.get("sentence") or "")
+
+
+def _pin_chart(client, did, pid, sql):
+    ch = client.post("/api/charts", json={
+        "dataset_id": did, "title": "c", "question": "q", "sql": sql,
+        "chart_spec": {"type": "stat"}, "matched_metric": None, "explanation": "",
+        "currency": None, "prompt_version": "p", "workflow_version": "w"}).json()
+    client.post("/api/dashboard/pin", json={"project_id": pid, "chart_id": ch["id"]})
+    return ch
+
+
+def test_canary_absent_from_dashboard_open_and_no_provider_call(client, monkeypatch):
+    """Opening a pinned chart re-runs guard+worker only. A failing CAST carries the cell
+    value in the worker's raw error, but the opened card must show the generic refusal and
+    make no provider call -- so the canary never leaves on dashboard open."""
+    did, _ = _setup(client)
+    pid = default_project_id(client)
+    calls = {"n": 0}
+    monkeypatch.setattr(llm, "plan", lambda *a, **k: calls.__setitem__("n", calls["n"] + 1))
+    ch = _pin_chart(client, did, pid, "SELECT CAST(label AS BIGINT) AS v FROM data")
+    opened = client.get(f"/api/charts/{ch['id']}").json()
+    assert opened.get("refused") == charts.EXEC_REFUSED
+    assert CANARY not in json.dumps(opened)
+    assert calls["n"] == 0
+
+
+def test_stale_pin_missing_column_shows_refused_not_crash(client):
+    did, _ = _setup(client)
+    pid = default_project_id(client)
+    ch = _pin_chart(client, did, pid, "SELECT SUM(ghost_col) AS v FROM data")
+    r = client.get(f"/api/charts/{ch['id']}")
+    assert r.status_code == 200                                   # a stale pin does not crash
+    body = r.json()
+    assert body.get("refused") in (charts.EXEC_REFUSED, charts.GUARD_REFUSED)
+    assert not body.get("sentence")                               # no number shown

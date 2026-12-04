@@ -2,8 +2,9 @@
 
 Plain-English data Q&A for small-business owners. Upload a CSV, confirm how each column
 should be read (types, units, currency, date format), then ask questions in ordinary
-language and get an answer with the exact SQL behind it. Owners can save named metrics and
-run simple predictions (regression / classification) on their own data.
+language and get an answer with the exact SQL behind it. Owners can save named metrics,
+run simple predictions (regression / classification), save answers as charts, pin them to a
+per-project dashboard, and export a PDF — all on their own data.
 
 The LLM is **optional** and its key is **server-side only**. Saved answers and every
 non-LLM feature work without a provider configured. What leaves the machine, and what never
@@ -98,9 +99,12 @@ and **reverted**: it fixed none of these and introduced one regression. Details 
 
 ## Known limits
 
-- **Filter literals are guessed.** Category/column *values* are never sent to the provider
-  (see the privacy doc), so a filter on a specific value (e.g. a country or product name)
-  relies on the model guessing the literal; it can be wrong.
+- **Filter literals are guessed unless the owner opts in.** By default, category/column
+  *values* are never sent to the provider, so a filter on a specific value (e.g. a country
+  or product name) relies on the model guessing the literal and can be wrong. The owner can
+  turn on **category-value sharing** (C1) per dataset, which sends the distinct value
+  *names* (never rows or numbers) of eligible short-text columns they tick; this helps the
+  model use exact literals. It is off by default and documented in the privacy doc.
 - **Mixed-unit columns** (e.g. a salary column mixing annual / daily / hourly rates) are
   caught only when the owner writes a description for the column, and even then not reliably.
 - **ISO timestamps with a timezone offset or `Z`** (e.g. `...+05:00`, `...Z`) are not
@@ -110,10 +114,75 @@ and **reverted**: it fixed none of these and introduced one regression. Details 
 - **ML container peak memory was not measured under Docker** (Docker was not running); only a
   local, torch-free worker peak (~303 MB) was measured, against a 2 GB container cap.
 
+## Built in P4 (measured)
+
+- Save an answer as a chart (no result rows stored; reopen re-runs the guard and
+  re-executes on current data), rename, delete; project-scoped.
+- One default dashboard per project: pin / unpin (max 20), listed in pin order.
+- PDF export (local reportlab, 0 provider calls): exactly two pages per pinned item
+  (summary + calculation). Verified by an independent pypdf check on a live Online Retail
+  export — revenue £9,747,747.93, invoices 25,900, top country United Kingdom, the SQL text
+  present, and no currency symbol on the unprovable invoice count.
+
+## Built in ASK-UX-2 (measured)
+
+- A collapsed "Explain this answer" built **only** from the executed result rows (0 provider
+  calls): number of groups, highest/lowest group, a per-group average, and a top-as-share-of-
+  total line **only** when the measure is an additive SUM/COUNT with no LIMIT (never for
+  AVG/MIN/MAX, COUNT(DISTINCT), a ratio, or a percent column). A pandas number-check on a live
+  Online Retail run matched every number — e.g. United Kingdom is **84.0%** of £9,747,747.93
+  revenue across 38 countries; top 5 products by quantity (LIMIT) show no share.
+- Up to three template "Next questions" (break down by another eligible category, the top
+  item by month when a date column is confirmed, which group is lowest); clicking one asks a
+  normal thread follow-up. No provider text is used to build either.
+
+## Built in XLSX-1 (measured)
+
+- Import `.xlsx` (read-only streaming, cached values only — formulas are never evaluated;
+  `openpyxl` + `defusedxml`). A workbook with more than one visible, non-empty sheet shows
+  a sheet picker (hidden sheets are not offered); the dataset is named "<file> - <sheet>".
+- Rejected with plain messages: `.xls` / `.xlsm` / `.xlsb`, password-protected/encrypted,
+  a non-xlsx (e.g. a CSV renamed `.xlsx`), and a zip over 300 MB declared **or actual**
+  decompressed (a forged header is caught by the actual-bytes scan). The chosen sheet still
+  obeys the 60 MB / 1,000,000-row / 100-column limits.
+- The chosen sheet becomes one UTF-8 CSV fed to the existing CSV ingest path. Verified on a
+  541,909-row Online Retail workbook: rows 541,909, net revenue £9,747,747.93, distinct
+  InvoiceNo 25,900, and `CustomerID` stored as "17850" (not "17850.0"); the date column
+  detects as ISO and confirms to TIMESTAMP.
+- Import speed: Excel import is **minutes, machine-dependent** — measured **~474–580 s for
+  200,000–541,909 rows** (Python peak ~195–519 MB; this dev machine showed large run-to-run
+  variance, so treat as a range, not a single figure). openpyxl's pure-Python parse plus the
+  DuckDB ingest is the floor; after the XLSX-1b work (openpyxl `values_only` fast path, a
+  regex scan replacing an ElementTree pass) it is down from ~33 min. Excel imports are capped
+  at **200,000 data rows** (CSV stays 1,000,000). `calamine` (a Rust reader, ~5–10× faster)
+  is a known option **not** adopted, to avoid a new dependency. Container memory not measured
+  (Docker not running during the import measurement).
+
+## Built in EXT-1 (measured)
+
+- Two new Predictions tasks (0 provider calls, scikit-learn/numpy/pandas only, no
+  statsmodels/prophet). The period aggregation runs through the shared SQL guard + read-only
+  worker; the model math runs in the isolated ML subprocess.
+- **Forecast a metric over time**: pick a confirmed date column + numeric column +
+  aggregation + period (month, or week with ≥104 weeks). Refuses with a plain message if the
+  date is unconfirmed, < 24 periods, or > 20% gaps; an incomplete last period is excluded.
+  Seasonal-naive baseline vs Ridge(trend + period-of-year); verdict by MAE improvement
+  (≥30% Yes / ≥10% Weakly / else No) on a holdout of the last 20% (min 6). The next-6 line is
+  a refit on all periods; the interval is an approximate 80% band. Verified on a synthetic
+  48-month series (baseline/Ridge MAE equal an independent sklearn recompute) and on Online
+  Retail (12 complete months after excluding the incomplete Dec-2011; forecast correctly
+  **refuses** at < 24 periods).
+- **Find unusual periods** (anomaly): robust z (median/MAD > 3.5) + % deviation vs the
+  trailing median of the previous 6 periods; needs ≥ 12 periods; wording "unusual compared
+  with nearby periods". On Online Retail the flagged month matched an independent numpy MAD
+  computation. The monthly aggregated series equals pandas to 2 decimals.
+- Docker ML memory (image rebuilt): one prediction + one forecast ran in **8.0 s** wall at a
+  peak container memory of **557 MiB of 2048 MiB** (2 GB limit).
+
 ## Not built (and not claimed)
 
-- P4: pin an answer to a dashboard, PDF export.
-- Forecasting, anomaly detection, clustering.
-- Automatic "insight" answers (the app answers the question asked; it does not volunteer
-  findings).
+- Clustering; multi-series forecasting; holidays/regressors. The forecast interval is
+  approximate (± 1.28 × holdout-residual std), not a calibrated prediction interval.
+- AI-written numbers or narrative: the Explain panel is deterministic (computed from the
+  result rows), and the app answers the question asked rather than volunteering findings.
 - User accounts and hosting (this is a local/self-run app).

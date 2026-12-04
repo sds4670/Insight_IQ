@@ -75,6 +75,28 @@ def _run(exp_id: int, job: dict, timeout: int) -> None:
     _update(exp_id, status, verdict, error)
 
 
+def run_series_job(job: dict, timeout: int = TIMEOUT_S) -> dict:
+    """EXT-1: run a forecast/anomaly job in the isolated ML subprocess (keeps sklearn out of
+    the API process) and return its parsed result. Raises RuntimeError on failure/timeout."""
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "app.ml_worker_cli"],
+            input=json.dumps(job), capture_output=True, text=True,
+            timeout=timeout, cwd=str(_PKG_PARENT),
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("The analysis timed out.")
+    out = {}
+    if proc.stdout:
+        try:
+            out = json.loads(proc.stdout.strip().splitlines()[-1])
+        except ValueError:
+            out = {}
+    if proc.returncode != 0 or not out.get("ok"):
+        raise RuntimeError(out.get("error") or (proc.stderr or "analysis failed").strip()[:200])
+    return out["result"]
+
+
 def start(exp_id: int, job: dict, timeout: int = TIMEOUT_S, block: bool = False) -> None:
     """Launch the worker. Background thread by default; block=True waits (used by tests)."""
     if block:

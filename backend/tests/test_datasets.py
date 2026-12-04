@@ -118,3 +118,24 @@ def test_latin1_decoding(client):
     ds = upload_csv(client, pid, "l.csv", "Name\nCaf\xe9\n".encode("latin-1").decode("latin-1"),
                     encoding="latin-1")
     assert ds.status_code == 200
+
+
+def test_list_includes_column_count_and_created_at(client):
+    pid = default_project_id(client)
+    ds = upload_csv(client, pid, "s.csv", CSV).json()
+    row = next(d for d in client.get("/api/datasets", params={"project_id": pid}).json()
+               if d["id"] == ds["id"])
+    assert row["column_count"] == 5
+    assert "created_at" in row and row["created_at"]
+
+
+def test_preview_returns_first_rows_of_typed_view(client):
+    pid = default_project_id(client)
+    ds = upload_csv(client, pid, "s.csv", CSV).json()
+    cols = [{"name": c["name"], "sql_type": c["sql_type"], "unit": c["suggested_unit"],
+             "currency": c["suggested_currency"]} for c in ds["columns"]]
+    client.post(f"/api/datasets/{ds['id']}/confirm", json={"columns": cols})
+    p = client.get(f"/api/datasets/{ds['id']}/preview", params={"limit": 2}).json()
+    assert p["columns"][0] == "Name"
+    assert len(p["rows"]) == 2
+    assert p["rows"][0][0] == "Widget"

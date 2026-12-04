@@ -54,6 +54,7 @@ class AskState(TypedDict, total=False):
     retrieval: bool
     retrieved_docs: list
     thread: list
+    categories: list
     clarification_choice: Any
     sql: Any
     clarification: Any
@@ -78,7 +79,8 @@ def _bounded(text: str, n: int = 200) -> str:
 def _col_meta(columns: list) -> dict:
     return {
         c["name"]: {"unit": c.get("unit", "none"), "currency": c.get("currency"),
-                    "confirmed": c.get("confirmed", False)}
+                    "confirmed": c.get("confirmed", False),
+                    "sql_type": c.get("sql_type"), "date_format": c.get("date_format")}
         for c in columns
     }
 
@@ -200,10 +202,12 @@ def n_answer(state: AskState) -> dict:
         ans = answer_mod.build(
             state["sql"], state.get("explanation", ""), result,
             _col_meta(state["columns"]), state["saved_metrics"], state.get("matched_metric"),
+            state.get("categories"),
         )
         ans["clarification"] = None
         ans["choices"] = None
         ans["versions"] = _VERSIONS
+        ans["matched_metric"] = state.get("matched_metric")  # P4: stored when a chart is saved
         ans["cacheable"] = True  # only guard-passed, successfully-executed SQL is cached
         return {"answer": ans}
     if state.get("all_null_seen"):  # all-NULL after the one bounded repair
@@ -265,7 +269,7 @@ _APP = _build_app()
 
 
 def _answer_from_sql(sql: str, explanation: str, columns: list, saved_metrics: list,
-                     duckdb_path: str) -> dict | None:
+                     duckdb_path: str, categories: list | None = None) -> dict | None:
     """Build an answer from cached SQL by re-guarding and re-executing on current data.
     Returns None if the SQL no longer passes the guard or fails to execute (caller then
     deletes the entry and treats it as a miss). No provider call is made."""
@@ -278,10 +282,12 @@ def _answer_from_sql(sql: str, explanation: str, columns: list, saved_metrics: l
     result = res["ok"]
     if _all_null(result):
         return _plain_sql(ALL_NULL_MESSAGE, sql)
-    ans = answer_mod.build(sql, explanation, result, _col_meta(columns), saved_metrics, None)
+    ans = answer_mod.build(sql, explanation, result, _col_meta(columns), saved_metrics, None,
+                           categories)
     ans["clarification"] = None
     ans["choices"] = None
     ans["versions"] = _VERSIONS
+    ans["matched_metric"] = None
     return ans
 
 
@@ -289,7 +295,8 @@ def run_ask(dataset_id: int, question: str, columns: list, row_count: int,
             duckdb_path: str, saved_metrics: list, *, project_id: int = 0,
             content_version: str | None = None, thread: list | None = None,
             clarification_choice: str | None = None, retrieval: bool = True,
-            bypass_cache: bool = False, eval_fields: bool = False) -> dict:
+            bypass_cache: bool = False, eval_fields: bool = False,
+            categories: list | None = None) -> dict:
     thread = (thread or [])[:3]
     key = sqlcache.cache_key(
         project_id=project_id, dataset_id=dataset_id, question=question,
@@ -304,7 +311,8 @@ def run_ask(dataset_id: int, question: str, columns: list, row_count: int,
         with Session() as s:
             entry = sqlcache.get(s, key)
             if entry is not None:
-                ans = _answer_from_sql(entry.sql, entry.explanation, columns, saved_metrics, duckdb_path)
+                ans = _answer_from_sql(entry.sql, entry.explanation, columns, saved_metrics,
+                                       duckdb_path, categories)
                 if ans is not None:
                     ans["cached"] = True
                     return ans
@@ -315,6 +323,7 @@ def run_ask(dataset_id: int, question: str, columns: list, row_count: int,
         "dataset_id": dataset_id, "question": question, "columns": columns,
         "row_count": row_count, "duckdb_path": duckdb_path, "saved_metrics": saved_metrics,
         "retrieval": retrieval, "thread": thread, "clarification_choice": clarification_choice,
+        "categories": categories or [],
     }
     final = _APP.invoke(state)
     ans = final["answer"]

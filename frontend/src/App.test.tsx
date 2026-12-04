@@ -2,14 +2,14 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import App from "./App";
 
-test("renders the shell: left panel, chat panel and Home guide", () => {
+test("renders the shell: sidebar nav, nav links and the Home heading", () => {
   render(
     <MemoryRouter initialEntries={["/"]}>
       <App />
     </MemoryRouter>,
   );
-  expect(screen.getByRole("complementary", { name: /datasets/i })).toBeInTheDocument();
-  expect(screen.getByRole("main", { name: /chat/i })).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: /welcome to insightiq/i })).toBeInTheDocument();
-  expect(screen.getByPlaceholderText(/ask about your data/i)).toBeInTheDocument();
+  expect(screen.getByRole("navigation", { name: /main/i })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /^datasets$/i })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /business definitions/i })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: /what do you want to know/i })).toBeInTheDocument();
 });

@@ -27,6 +27,16 @@ langgraph==1.2.24
 langchain-core==1.8.5
 
 # P5a: predictions (CPU; the ML worker imports only these, never the LLM/embeddings)
+pandas==3.1.1
 joblib==1.6.0
 # scikit-learn is pinned above (1.9.1); threadpoolctl is its runtime dep
 threadpoolctl==3.8.0
+
+# P4: local PDF export (pillow is reportlab's own transitive dependency). pypdf is NOT
+# listed here -- it is only used by the dev-only PDF check script, outside the app.
+reportlab==5.1.2
+
+# XLSX-1: Excel import. defusedxml hardens openpyxl's XML parsing against entity/bomb
+# attacks (openpyxl does not guard against them on its own).
+openpyxl==3.1.5
+defusedxml==0.7.1

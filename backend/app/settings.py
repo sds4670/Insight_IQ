@@ -14,7 +14,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="INSIGHTIQ_", env_file=".env")
 
     catalog_path: str = "data/catalog.db"
-    schema_version: int = 4
+    schema_version: int = 7
+    # XLSX-1c: Excel imports are capped lower than CSV (1,000,000) because openpyxl's
+    # pure-Python parse is slow. Overridable so tests can exercise the cap quickly.
+    xlsx_max_rows: int = 200_000
     # Evaluation harness switch (server-side only; default off). When off, the eval-only
     # request fields on /api/ask are ignored and behaviour is unchanged.
     eval_mode: bool = False

@@ -73,8 +73,8 @@ export default function Metrics({ projectId }: { projectId: number | null }) {
   }
 
   return (
-    <section className="max-w-3xl">
-      <h1 className="text-xl font-semibold text-accent">Metrics</h1>
+    <section className="mx-auto max-w-3xl">
+      <h1 className="text-2xl font-semibold text-gray-900">Business definitions</h1>
 
       <label className="mt-3 block">
         <span className="text-gray-600">Dataset</span>

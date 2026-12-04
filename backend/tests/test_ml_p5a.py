@@ -144,9 +144,9 @@ def test_predict_job_end_to_end_and_reopen_no_retrain(client):
 
 
 def test_fresh_catalog_has_ml_experiments_table(client):
-    # The app created the catalog at schema v4 with the ml_experiments table.
+    # The app created the catalog at the current schema with the ml_experiments table.
     body = client.get("/api/health").json()
-    assert body["schema_version"] == 4
+    assert body["schema_version"] == 7
     ds = upload_csv(client, default_project_id(client), "t.csv", _toy(50).to_csv(index=False)).json()
     assert client.get(f"/api/datasets/{ds['id']}/experiments").json() == []
 

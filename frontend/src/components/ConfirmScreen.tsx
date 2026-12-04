@@ -56,6 +56,15 @@ export default function ConfirmScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // C1: category-value sharing. Eligible columns can share their distinct value names.
+  const eligible = dataset.columns.filter((c) => c.values_eligible);
+  const [shareCategoryValues, setShareCategoryValues] = useState(
+    dataset.share_category_values ?? false,
+  );
+  const [share, setShare] = useState<Record<number, boolean>>(() =>
+    Object.fromEntries(dataset.columns.map((c) => [c.id, c.share_values ?? true])),
+  );
+
   const set = (id: number, patch: Partial<Draft>) =>
     setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }));
 
@@ -78,9 +87,10 @@ export default function ConfirmScreen({
           currency: dr.unit === "money" ? dr.currency : null,
           description: dr.description,
           date_format: asDate ? dr.dateFormat : null,
+          share_values: share[c.id],
         };
       });
-      const updated = await confirmDataset(dataset.id, columns);
+      const updated = await confirmDataset(dataset.id, columns, shareCategoryValues);
       onConfirmed?.(updated);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not confirm.");
@@ -190,6 +200,59 @@ export default function ConfirmScreen({
           );
         })}
       </ul>
+
+      <section aria-labelledby="share-heading" className="mt-6 rounded border border-gray-200 p-4">
+        <h2 id="share-heading" className="text-lg font-semibold text-accent">
+          Share category names with the AI
+        </h2>
+        {eligible.length === 0 ? (
+          <p className="mt-2 text-gray-600">
+            None of your columns can share value names. Numbers, ID-like columns,
+            contact details, and columns with too many or very long values are never shared.
+          </p>
+        ) : (
+          <>
+            <p className="mt-2 text-gray-600">
+              These are the exact value names the AI would see — names only, never rows or
+              numbers. Untick any column you would rather keep private.
+            </p>
+            <ul className="mt-3 space-y-3">
+              {eligible.map((c) => (
+                <li key={c.id} className="rounded border border-gray-200 bg-gray-50 p-3">
+                  <label className="flex items-center gap-2 font-medium text-gray-800">
+                    <input
+                      type="checkbox"
+                      aria-label={`Share ${c.name}`}
+                      checked={share[c.id] ?? true}
+                      onChange={(e) =>
+                        setShare((s) => ({ ...s, [c.id]: e.target.checked }))
+                      }
+                      className="h-4 w-4"
+                    />
+                    Share {c.name}
+                  </label>
+                  <p className="mt-1 break-words text-gray-600">
+                    {(c.category_values ?? []).join(", ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <label className="mt-4 flex items-start gap-2 text-gray-700">
+              <input
+                type="checkbox"
+                aria-label="Let the AI see category names"
+                checked={shareCategoryValues}
+                onChange={(e) => setShareCategoryValues(e.target.checked)}
+                className="mt-1 h-4 w-4"
+              />
+              <span>
+                Let the AI see category names in short text columns (like 'per Annum' or
+                'Credit Card'). Names only, never rows or numbers.
+              </span>
+            </label>
+          </>
+        )}
+      </section>
 
       {error && <p className="mt-3 text-red-700">{error}</p>}
       {needsDatePick && (

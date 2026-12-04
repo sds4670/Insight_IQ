@@ -11,7 +11,7 @@ for (const vp of viewports) {
   test(`Home at ${vp.name} (${vp.width}): no horizontal overflow`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: /welcome to insightiq/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /what do you want to know/i })).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

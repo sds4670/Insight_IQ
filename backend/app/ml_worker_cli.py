@@ -18,6 +18,14 @@ MAX_FEATURES = 200
 
 def main() -> int:
     job = json.loads(sys.stdin.read())
+    if job.get("kind") in ("forecast", "anomaly"):      # EXT-1: pure math on a prepared series
+        try:
+            from . import forecast as fc
+            print(json.dumps({"ok": True, "result": fc.run_job(job)}))
+            return 0
+        except Exception as e:  # noqa: BLE001
+            print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}))
+            return 1
     exp = Path(job["experiment_dir"])
     exp.mkdir(parents=True, exist_ok=True)
     try:
