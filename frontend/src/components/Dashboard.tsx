@@ -56,7 +56,7 @@ export default function Dashboard({ projectId }: { projectId: number | null }) {
                   if (projectId == null) return;
                   unpinChart(projectId, it.chart_id).then(reload);
                 }}
-                className="ml-3 shrink-0 rounded border border-gray-300 px-3 py-1 text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-accent">
+                className="ml-3 min-h-11 shrink-0 rounded border border-gray-300 px-3 py-1 text-gray-700 hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-accent md:min-h-0">
                 Unpin
               </button>
             </li>

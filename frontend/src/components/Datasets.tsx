@@ -101,7 +101,7 @@ export default function Datasets({
         </div>
       )}
 
-      <div className="mt-4 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+      <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
         <table className="w-full text-left">
           <thead className="bg-gray-50 text-gray-600">
             <tr>
@@ -119,7 +119,13 @@ export default function Datasets({
               <tr key={d.id}
                 onClick={() => select(d.id)}
                 className={`cursor-pointer border-t border-gray-100 hover:bg-gray-50 ${open?.id === d.id ? "bg-emerald-50" : ""}`}>
-                <td className="max-w-[16rem] truncate px-4 py-3 font-medium text-gray-900" title={d.name}>{d.name}</td>
+                <td className="max-w-[16rem] px-4 py-3">
+                  <button type="button" title={d.name}
+                    onClick={(e) => { e.stopPropagation(); select(d.id); }}
+                    className="block max-w-full truncate rounded text-left font-medium text-gray-900 hover:text-accent focus:outline-none focus:ring-2 focus:ring-accent">
+                    {d.name}
+                  </button>
+                </td>
                 <td className="px-4 py-3 text-right tabular-nums text-gray-700">{d.row_count.toLocaleString()}</td>
                 <td className="px-4 py-3 text-right tabular-nums text-gray-700">{d.column_count ?? "—"}</td>
                 <td className="px-4 py-3 text-gray-700">{fmtDate(d.created_at)}</td>
@@ -214,7 +220,7 @@ function ColumnRow({
       <td className="px-3 py-2 font-medium text-gray-900">{name}</td>
       <td className="px-3 py-2">
         <select aria-label={`Unit for ${name}`} value={u} onChange={(e) => setU(e.target.value as Unit)}
-          className="rounded-lg border border-gray-300 p-1 focus:outline-none focus:ring-2 focus:ring-accent">
+          className="min-h-11 rounded-lg border border-gray-300 p-1 focus:outline-none focus:ring-2 focus:ring-accent md:min-h-0">
           <option value="money">money</option>
           <option value="percent">percent</option>
           <option value="count">count</option>
@@ -223,11 +229,11 @@ function ColumnRow({
       </td>
       <td className="px-3 py-2">
         <input aria-label={`Note for ${name}`} value={d} onChange={(e) => setD(e.target.value)}
-          className="w-full rounded-lg border border-gray-300 p-1 focus:outline-none focus:ring-2 focus:ring-accent" />
+          className="w-full min-h-11 rounded-lg border border-gray-300 p-1 focus:outline-none focus:ring-2 focus:ring-accent md:min-h-0" />
       </td>
       <td className="px-3 py-2">
         <button type="button" onClick={() => onSave(d, u)}
-          className="rounded-lg bg-accent px-3 py-1 text-white hover:bg-accent-hover focus:outline-none focus:ring-2 focus:ring-accent">
+          className="min-h-11 rounded-lg bg-accent px-3 py-1 text-white hover:bg-accent-hover focus:outline-none focus:ring-2 focus:ring-accent md:min-h-0">
           Save
         </button>
       </td>

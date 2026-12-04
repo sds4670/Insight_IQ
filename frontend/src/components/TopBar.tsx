@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import type { Project } from "../types";
 import Icon from "./Icon";
@@ -7,10 +7,16 @@ export default function TopBar({
   projects,
   projectId,
   onSwitch,
+  drawerOpen = false,
+  onToggleDrawer = () => {},
+  hamburgerRef,
 }: {
   projects: Project[];
   projectId: number | null;
   onSwitch: (id: number) => void;
+  drawerOpen?: boolean;
+  onToggleDrawer?: () => void;
+  hamburgerRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const [projOpen, setProjOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -18,6 +24,18 @@ export default function TopBar({
 
   return (
     <header className="flex items-center justify-between border-b border-gray-200 bg-white px-6 py-3">
+      <div className="flex items-center gap-2">
+      <button
+        ref={hamburgerRef}
+        type="button"
+        aria-label="Open menu"
+        aria-expanded={drawerOpen}
+        aria-controls="app-sidebar"
+        onClick={onToggleDrawer}
+        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-gray-300 text-gray-800 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-accent md:hidden"
+      >
+        <Icon name="menu" size={20} />
+      </button>
       <div className="relative">
         <button
           type="button"
@@ -51,6 +69,7 @@ export default function TopBar({
             ))}
           </ul>
         )}
+      </div>
       </div>
 
       <div className="relative">

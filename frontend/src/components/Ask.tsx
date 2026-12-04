@@ -188,7 +188,7 @@ export default function Ask({ projectId }: { projectId: number | null }) {
       <label htmlFor="dataset" className="shrink-0">Dataset</label>
       <select id="dataset" aria-label="Dataset" value={datasetId ?? ""}
         onChange={(e) => setDatasetId(e.target.value ? Number(e.target.value) : null)}
-        className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-gray-700 focus:outline-none focus:ring-2 focus:ring-accent">
+        className="min-h-11 max-w-[14rem] truncate rounded-lg border border-gray-200 bg-white px-2 py-1 text-gray-700 focus:outline-none focus:ring-2 focus:ring-accent md:min-h-0">
         {datasets.length === 0 && <option value="">No datasets</option>}
         {datasets.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
       </select>

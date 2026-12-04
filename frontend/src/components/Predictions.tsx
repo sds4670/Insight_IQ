@@ -286,7 +286,7 @@ export default function Predictions({ projectId }: { projectId: number | null })
           <select
             aria-label="Dataset" value={datasetId ?? ""}
             onChange={(e) => { setDatasetId(e.target.value ? Number(e.target.value) : null); setTarget(""); }}
-            className="rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent"
+            className="min-h-11 max-w-[14rem] truncate rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent md:min-h-0"
           >
             {datasets.length === 0 && <option value="">No datasets</option>}
             {datasets.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -295,7 +295,7 @@ export default function Predictions({ projectId }: { projectId: number | null })
         <label>
           <span className="text-gray-600">Task</span>{" "}
           <select aria-label="Task" value={task} onChange={(e) => setTask(e.target.value)}
-            className="rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent">
+            className="min-h-11 rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent md:min-h-0">
             <option value="regression">predict a number</option>
             <option value="classification">predict a category</option>
             <option value="forecast">forecast a metric over time</option>
@@ -306,24 +306,24 @@ export default function Predictions({ projectId }: { projectId: number | null })
           <>
             <label><span className="text-gray-600">Date</span>{" "}
               <select aria-label="Date column" value={dateCol} onChange={(e) => setDateCol(e.target.value)}
-                className="rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent">
+                className="min-h-11 rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent md:min-h-0">
                 {dateCols.length === 0 && <option value="">No confirmed date column</option>}
                 {dateCols.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
               </select></label>
             <label><span className="text-gray-600">Value</span>{" "}
               <select aria-label="Value column" value={valueCol} onChange={(e) => setValueCol(e.target.value)}
-                className="rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent">
+                className="min-h-11 rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent md:min-h-0">
                 {numCols.length === 0 && <option value="">No confirmed number column</option>}
                 {numCols.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
               </select></label>
             <label><span className="text-gray-600">Aggregate</span>{" "}
               <select aria-label="Aggregation" value={agg} onChange={(e) => setAgg(e.target.value)}
-                className="rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent">
+                className="min-h-11 rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent md:min-h-0">
                 <option value="sum">sum</option><option value="mean">mean</option><option value="count">count</option>
               </select></label>
             <label><span className="text-gray-600">Period</span>{" "}
               <select aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value)}
-                className="rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent">
+                className="min-h-11 rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent md:min-h-0">
                 <option value="month">month</option><option value="week">week</option>
               </select></label>
           </>
@@ -331,7 +331,7 @@ export default function Predictions({ projectId }: { projectId: number | null })
           <label>
             <span className="text-gray-600">Target</span>{" "}
             <select aria-label="Target column" value={target} onChange={(e) => setTarget(e.target.value)}
-              className="rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent">
+              className="min-h-11 rounded border border-gray-300 p-1 focus:ring-2 focus:ring-accent md:min-h-0">
               {(dataset?.columns ?? []).map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
             </select>
           </label>

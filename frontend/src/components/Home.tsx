@@ -64,14 +64,14 @@ export default function Home({ projectId }: { projectId: number | null }) {
           className="w-full rounded-lg border border-gray-300 p-3 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent"
         />
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
-            <Icon name="datasets" size={18} className="text-gray-500" />
+          <label className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+            <Icon name="datasets" size={18} className="shrink-0 text-gray-500" />
             <span className="sr-only">Dataset</span>
             <select
               aria-label="Dataset"
               value={datasetId ?? ""}
               onChange={(e) => setDatasetId(e.target.value ? Number(e.target.value) : null)}
-              className="bg-transparent focus:outline-none"
+              className="min-w-0 max-w-full truncate bg-transparent focus:outline-none"
             >
               {datasets.length === 0 && <option value="">No datasets</option>}
               {datasets.map((d) => (
