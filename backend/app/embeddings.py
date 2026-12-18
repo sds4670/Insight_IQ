@@ -35,14 +35,19 @@ def _index_dir(dataset_id: int) -> Path:
 
 
 def available() -> bool:
-    """True only if the libraries import and the local model folder is present."""
+    """True only if the local model folder is present and the libraries import. The
+    folder check runs first (cheap, no import) so a deployment with no local model
+    (e.g. a small free-tier host) never pays torch's ~150-300MB resident import cost
+    just to find out retrieval is off -- the app already runs fully without it."""
+    if not model_path().exists():
+        return False
     try:
         import faiss  # noqa: F401
         import numpy  # noqa: F401
         import sentence_transformers  # noqa: F401
     except Exception:
         return False
-    return model_path().exists()
+    return True
 
 
 def _load():

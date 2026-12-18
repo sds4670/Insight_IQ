@@ -1,0 +1,7 @@
+*.pdf -text binary
+*.woff2 -text binary
+*.png -text binary
+*.jpg -text binary
+*.jpeg -text binary
+*.duckdb -text binary
+*.joblib -text binary

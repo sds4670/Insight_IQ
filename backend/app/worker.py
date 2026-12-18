@@ -12,11 +12,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .settings import settings
+
 # Directory that contains the `app` package, so `-m app.worker_cli` always resolves.
 _PKG_PARENT = str(Path(__file__).resolve().parents[1])
 
 DEFAULT_TIMEOUT_S = 10
-DEFAULT_MEM_LIMIT = "512MB"
+DEFAULT_MEM_LIMIT = settings.worker_mem_limit
 
 _CAP_MESSAGES = {
     "too_many_rows": "This result has over 1,000 rows. Please ask a narrower question.",

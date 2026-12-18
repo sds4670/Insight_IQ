@@ -1,0 +1,47 @@
+# Render Blueprint. In the Render dashboard: New -> Blueprint -> connect this repo.
+# Free-tier notes (read before relying on this for a real demo):
+#  - The backend is a free Web Service: it spins down after ~15 min idle and takes
+#    30-60s to cold-start on the next request. Open it once a few minutes before a
+#    live demo.
+#  - Render's free plan has NO persistent disk. Every redeploy/restart wipes the
+#    SQLite catalog, DuckDB files and uploads (the `disk:` block below is commented
+#    out for exactly this reason -- it only works on a paid instance type).
+#  - No local embedding model is shipped (models/ is gitignored), so retrieval runs
+#    disabled automatically; the app is designed to work fully without it.
+#  - Set LLM_BASE_URL / LLM_MODEL / LLM_API_KEY in the Render dashboard (Environment
+#    tab) if you want the optional AI provider -- never commit real values here.
+services:
+  - type: web
+    name: insightiq-backend
+    runtime: docker
+    repo: https://github.com/sds4670/Insight_IQ
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: INSIGHTIQ_WORKER_MEM_LIMIT
+        value: 128MB
+    # disk:
+    #   name: insightiq-data
+    #   mountPath: /app/data
+    #   sizeGB: 1   # requires a paid instance type (Starter or above)
+
+  - type: web
+    name: insightiq-frontend
+    runtime: static
+    repo: https://github.com/sds4670/Insight_IQ
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./dist
+    routes:
+      # Proxy API calls to the backend service above. If Render had to rename the
+      # backend (name collision), update this URL to match the one it actually
+      # assigned, shown on the backend service's own dashboard page.
+      - type: rewrite
+        source: /api/*
+        destination: https://insightiq-backend.onrender.com/api/*
+      # React Router: let the SPA handle every other path.
+      - type: rewrite
+        source: /*
+        destination: /index.html

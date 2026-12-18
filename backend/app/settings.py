@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Local embedding model (loaded offline from model_dir/model_name).
     model_dir: str = _DEFAULT_MODEL_DIR
     model_name: str = "all-MiniLM-L6-v2"
+    # The read-only query worker's DuckDB memory limit. Lower this (e.g. "128MB") on a
+    # small-RAM host (a free-tier container); the 2GB/1CPU reference deployment keeps
+    # the default.
+    worker_mem_limit: str = "512MB"
     # OpenAI-compatible provider. Read from UNPREFIXED env. The key is server-side
     # only: never returned by any route, logged, or placed in any test output.
     llm_base_url: str | None = Field(default=None, validation_alias="LLM_BASE_URL")

@@ -18,4 +18,6 @@ ENV HF_HUB_OFFLINE=1 \
 COPY app ./app
 
 EXPOSE 8000
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Shell form so $PORT (set by Render/Railway at runtime) expands; falls back to 8000
+# for docker-compose and local `docker run`, where no PORT is set.
+CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}
