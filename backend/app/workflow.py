@@ -18,6 +18,7 @@ from langgraph.graph import END, StateGraph
 from . import answer as answer_mod
 from . import embeddings, llm, sqlcache, worker
 from .db import get_sessionmaker
+from .models import Project
 from .prompts import PROMPT_VERSION
 from .sql_validator import is_valid
 
@@ -70,6 +71,7 @@ class AskState(TypedDict, total=False):
     last_sql: Any
     answer_message: str
     answer: dict
+    display_currency: Any
 
 
 def _bounded(text: str, n: int = 200) -> str:
@@ -202,7 +204,7 @@ def n_answer(state: AskState) -> dict:
         ans = answer_mod.build(
             state["sql"], state.get("explanation", ""), result,
             _col_meta(state["columns"]), state["saved_metrics"], state.get("matched_metric"),
-            state.get("categories"),
+            state.get("categories"), display_currency=state.get("display_currency"),
         )
         ans["clarification"] = None
         ans["choices"] = None
@@ -269,7 +271,8 @@ _APP = _build_app()
 
 
 def _answer_from_sql(sql: str, explanation: str, columns: list, saved_metrics: list,
-                     duckdb_path: str, categories: list | None = None) -> dict | None:
+                     duckdb_path: str, categories: list | None = None,
+                     display_currency: str | None = None) -> dict | None:
     """Build an answer from cached SQL by re-guarding and re-executing on current data.
     Returns None if the SQL no longer passes the guard or fails to execute (caller then
     deletes the entry and treats it as a miss). No provider call is made."""
@@ -283,7 +286,7 @@ def _answer_from_sql(sql: str, explanation: str, columns: list, saved_metrics: l
     if _all_null(result):
         return _plain_sql(ALL_NULL_MESSAGE, sql)
     ans = answer_mod.build(sql, explanation, result, _col_meta(columns), saved_metrics, None,
-                           categories)
+                           categories, display_currency=display_currency)
     ans["clarification"] = None
     ans["choices"] = None
     ans["versions"] = _VERSIONS
@@ -307,12 +310,17 @@ def run_ask(dataset_id: int, question: str, columns: list, row_count: int,
         thread_hash=sqlcache.thread_hash(thread),
     )
     Session = get_sessionmaker()
+    display_currency = None
+    if project_id:
+        with Session() as s:
+            p = s.get(Project, project_id)
+            display_currency = p.display_currency if p else None
     if not bypass_cache:
         with Session() as s:
             entry = sqlcache.get(s, key)
             if entry is not None:
                 ans = _answer_from_sql(entry.sql, entry.explanation, columns, saved_metrics,
-                                       duckdb_path, categories)
+                                       duckdb_path, categories, display_currency=display_currency)
                 if ans is not None:
                     ans["cached"] = True
                     return ans
@@ -323,7 +331,7 @@ def run_ask(dataset_id: int, question: str, columns: list, row_count: int,
         "dataset_id": dataset_id, "question": question, "columns": columns,
         "row_count": row_count, "duckdb_path": duckdb_path, "saved_metrics": saved_metrics,
         "retrieval": retrieval, "thread": thread, "clarification_choice": clarification_choice,
-        "categories": categories or [],
+        "categories": categories or [], "display_currency": display_currency,
     }
     final = _APP.invoke(state)
     ans = final["answer"]

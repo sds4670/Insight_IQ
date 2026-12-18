@@ -2,15 +2,62 @@ import type {
   AnswerResponse, Dataset, Experiment, Metric, Project, ThreadTurn, Unit,
 } from "./types";
 
+export class ApiError extends Error {
+  status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function j<T>(resp: Response): Promise<T> {
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({ detail: resp.statusText }));
-    throw new Error(body.detail || "Request failed");
+    throw new ApiError(body.detail || "Request failed", resp.status);
   }
   return resp.json() as Promise<T>;
 }
 
+// POLISH-2: a failed request's raw text (e.g. a 404's "Not Found") is never shown as-is.
+// 400/422 messages are already plain English from the backend and pass through unchanged;
+// a 404 or a network failure (fetch rejected before any response existed) both mean the
+// same thing to an owner -- something in the app isn't reachable -- and 5xx is the
+// server's own fault, not something retyping the question fixes.
+const NOT_REACHABLE = "Couldn't reach that part of the app. Restart the app and try again.";
+const SERVER_ERROR = "Something went wrong on our side. Try again.";
+
+export function friendlyError(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (e.status === 404) return NOT_REACHABLE;
+    if (e.status != null && e.status >= 500) return SERVER_ERROR;
+    return e.message || NOT_REACHABLE;
+  }
+  return NOT_REACHABLE;
+}
+
 export const listProjects = () => fetch("/api/projects").then(j<Project[]>);
+
+export const createProject = (name: string) =>
+  fetch("/api/projects", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  }).then(j<Project>);
+
+// CURRENCY-1: an optional, per-project display currency. `currency: null` resets every
+// value back to its own confirmed currency.
+export const setProjectCurrency = (projectId: number, currency: string | null) =>
+  fetch(`/api/projects/${projectId}/currency`, {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ currency }),
+  }).then(j<Project>);
+
+// Cheap client-side gate (no currency word -> never asks the backend) before the
+// backend's own keyword+LLM check; a plain {currency: null} either way is a no-op.
+export const parseCurrencyRequest = (projectId: number, text: string) =>
+  fetch(`/api/projects/${projectId}/currency/parse`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text }),
+  }).then(j<{ currency: string | null }>);
 
 export const listDatasets = (projectId: number) =>
   fetch(`/api/datasets?project_id=${projectId}`).then(j<Dataset[]>);
@@ -105,6 +152,59 @@ export interface TestRunResult {
 export const testRunMetric = (id: number) =>
   fetch(`/api/metrics/${id}/test-run`, { method: "POST" }).then(j<TestRunResult>);
 
+// Data check (DQ-1; 0 provider calls)
+import type { CheckResult } from "./types";
+export const runCheck = (datasetId: number, force = false) =>
+  fetch(`/api/datasets/${datasetId}/check${force ? "?force=true" : ""}`, { method: "POST" })
+    .then(j<CheckResult>);
+export const getCheckExamples = (datasetId: number, column: string, kind: string) =>
+  fetch(`/api/datasets/${datasetId}/check/examples?column=${encodeURIComponent(column)}&kind=${encodeURIComponent(kind)}`)
+    .then(j<{ rows: { row_number: number; value: unknown }[] }>);
+
+// Dataset edit operations (DQ-2; 0 provider calls)
+import type { EditLogRow, EditPreviewResult } from "./types";
+export interface EditBody {
+  op: string; column?: string | null; new_name?: string | null; find?: string | null;
+  replace_to?: string | null; case_sensitive?: boolean; fill_value?: string | null;
+}
+async function editCall<T>(url: string, body: EditBody): Promise<T> {
+  const resp = await fetch(url, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  return j<T>(resp);
+}
+export const editPreview = (datasetId: number, body: EditBody) =>
+  editCall<EditPreviewResult>(`/api/datasets/${datasetId}/edit/preview`, body);
+export const editApply = (datasetId: number, body: EditBody) =>
+  editCall<EditPreviewResult & { dataset: Dataset }>(`/api/datasets/${datasetId}/edit/apply`, body);
+export const getEditLog = (datasetId: number) =>
+  fetch(`/api/datasets/${datasetId}/edit/log`).then(j<EditLogRow[]>);
+export const resetToOriginal = (datasetId: number) =>
+  fetch(`/api/datasets/${datasetId}/edit/reset`, { method: "POST" }).then(j<Dataset>);
+
+// Auto-dashboard (AUTO-DASH-1; 0 provider calls)
+import type { AutoDashProposeResult } from "./types";
+export const proposeDashboard = (datasetId: number) =>
+  fetch(`/api/datasets/${datasetId}/dashboard/propose`, { method: "POST" })
+    .then(j<AutoDashProposeResult>);
+export const createAutoDashboard = (
+  datasetId: number, tiles: { spec: Record<string, unknown>; title: string }[],
+) =>
+  fetch(`/api/datasets/${datasetId}/dashboard/create`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tiles }),
+  }).then(j<{ created_chart_ids: number[] }>);
+
+// INTERACT-1: "What changed" for an unsaved propose() tile, or for an already-pinned item.
+import type { ExplainResult } from "./types";
+export const explainTile = (datasetId: number, spec: Record<string, unknown>) =>
+  fetch(`/api/datasets/${datasetId}/dashboard/explain`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ spec }),
+  }).then(j<ExplainResult>);
+export const explainDashboardItem = (itemId: number) =>
+  fetch(`/api/dashboard/items/${itemId}/explain`, { method: "POST" }).then(j<ExplainResult>);
+
 // ASK-UX-1: deterministic suggested questions for a dataset (server-computed, no AI).
 export const getSuggestions = (datasetId: number) =>
   fetch(`/api/datasets/${datasetId}/suggestions`)
@@ -187,6 +287,12 @@ export const deleteChart = (id: number) =>
 
 export const getDashboard = (projectId: number) =>
   fetch(`/api/projects/${projectId}/dashboard`).then(j<DashboardView>);
+
+export const filterDashboard = (projectId: number, filters: import("./types").DashboardFilter[]) =>
+  fetch(`/api/projects/${projectId}/dashboard/filter`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filters }),
+  }).then(j<DashboardView>);
 
 export const pinChart = (projectId: number, chartId: number) =>
   fetch("/api/dashboard/pin", {

@@ -462,3 +462,294 @@ loads in the API process). Date logic/refusals in sklearn-free `app.timeseries`.
 | Docker ML memory (rebuilt image): 1 prediction + 1 forecast | peak vs 2 GB + wall | **peak 557 MiB of 2048 MiB**, wall **8.0 s** (prediction done, forecast verdict Yes) | Pass |
 | Known limits | stated | no multi-series forecasting, no holidays/regressors, interval approximate (±1.28×holdout-residual std) | Reported |
 | ONE full run (pytest, vitest, playwright, tsc, build) | all green | pytest 342 + vitest 23 + playwright 31 (tsc OK, build OK) | Pass |
+
+## DQ-1 — data check report for an uploaded dataset
+
+`POST /datasets/{id}/check`: all SQL generated server-side, run through the shared guard +
+read-only worker (one query per column, bounded at 100, no UNION — so the guard's
+architecture stays untouched beyond one addition, `PERCENTILE_CONT`, for IQR quartiles),
+plus one duplicate-row query and one per confirmed date column. Result cached on the
+dataset row, keyed to `content_version`; auto-shown on reopen, never auto-run on upload.
+Per-column: missing count/%, distinct count, constant flag, type-fail count (reused from
+the catalog's existing `failed_count`), whitespace count, case-variant groups (≤50 distinct,
+text only), IQR outliers + negatives (numeric only). Dataset-level: duplicate rows,
+confirmed-date ranges. `GET /check/examples` returns up to 20 (row number, value) pairs per
+finding, owner-only, never sent to a provider. Session test budget respected: 8 backend
+(exactly 8), 2 vitest, 1 e2e spec (1280+390, axe, no screenshots) — the full Playwright
+suite was **not** re-run this stage per that budget.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| Findings per kind + severity (duplicate/type_fail=high; missing>5%/whitespace/case_variant=medium; outlier/negative/constant=low) | correct | `test_dq1.py` 8/8 (duplicate, type_fail+missing-includes-cast-fails, whitespace+case_variant, negative+outlier-numeric-only) | Pass |
+| Cache keyed by content_version; invalidated on reconfirm; auto-shown on reopen | per spec | `test_cache_hit_then_invalidated_on_reconfirm` | Pass |
+| Examples endpoint: row number + value, unknown kind → 400 | correct | `test_examples_endpoint_returns_row_number_and_value` | Pass |
+| Bounded at 100 columns (MAX_COLUMNS), `truncated` flag | bounded | `test_truncated_flag_and_bounded_columns` | Pass |
+| 0 provider calls on check + examples; cell value never leaves except to the owner | 0 calls | `test_check_makes_zero_provider_calls_and_leaks_no_cell_value` | Pass |
+| Frontend: Check data button, severity groups, expandable examples, loading/error, auto-show cached, no auto-run on upload | per spec | vitest 2/2; keyboard-accessible buttons, text ≥14px | Pass |
+| Independent pandas on Online Retail (541,909 × 8): missing/column, duplicates, whitespace, negative Quantity, UnitPrice IQR outliers | all match | 8/8 columns' missing counts match; duplicates **5,268 extra copies (10,147 rows involved)**, wording fixed in FINAL-2; Description whitespace **113,452**; negative Quantity **10,624**; UnitPrice outliers **39,627** — all == pandas | Pass |
+| Seconds + Python peak on Online Retail | report | **5.7 s**, Python peak **2 MB** (scan runs in the isolated worker subprocess) | Reported |
+| e2e @1280/390: run, severity groups, examples, axe clean | clean | `datacheck.spec.ts` 2/2 | Pass |
+| ONE full run (pytest, vitest, tsc, build); Playwright scoped to the new spec only (budget) | all green | pytest 353 + vitest 29 (tsc OK, build OK); playwright: datacheck.spec.ts 2 passed (full suite not re-run, per budget) | Pass |
+
+## DQ-2 — dataset edit operations
+
+7 operations (rename, drop, trim, delete_duplicates, delete_missing, replace, fill) on the
+working-copy `raw` table (the original upload is never touched), through a direct in-process
+DuckDB connection — the same read/write pattern ingest/confirm already use (not the sandboxed
+read-only Ask worker); DuckDB enforces single-writer file locks across processes. Preview is
+read-only; apply runs in one DuckDB transaction (`begin`/`commit`/`rollback`) so a failure
+leaves the table untouched. Column identifiers are quoted + validated against the catalog;
+every user-typed value (find/replace/fill) is a bound DuckDB parameter, never concatenated.
+A `:editN` suffix on `content_version` invalidates both the SQL cache and the Data-check
+cache in one shared mechanism. On the first edit, a pristine copy of the `.duckdb` file plus
+a JSON snapshot of the catalog (columns, metric/chart SQL + staleness, row_count,
+content_version) is saved; "Reset to original" restores both exactly.
+
+**Correction found during build:** DuckDB's own cross-process file lock is not reliable here
+— once this (long-lived) API process has opened a dataset's file once, it can silently
+reopen it later even while another process holds it, with no error (verified empirically).
+Since ingest/confirm always open every file first, that made the originally-planned
+try/connect approach non-functional in practice. Fixed with a small dependency-free sidecar
+`<path>.lock` marker (`app/datalock.py`): the Ask worker subprocess marks it busy for the
+duration of its call (best-effort, never changes Ask's own behaviour); an edit's `acquire()`
+refuses with the plain message if it's held. ML jobs were found to read the original CSV,
+not the `.duckdb` file at all, so they cannot physically conflict with an edit and were not
+wired in.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| Preview makes no write | read-only | `test_preview_makes_no_write` | Pass |
+| delete_duplicates preserves order, keeps first occurrence (rowid-ordered CTAS, not `SELECT DISTINCT *`) | order + count correct | `test_delete_duplicates_preserves_order_and_keeps_first` | Pass |
+| trim / replace / fill produce correct values | correct | `test_trim_replace_fill_produce_correct_values` | Pass |
+| Rename rewrites metric + pinned-chart SQL (sqlglot); a blocking rewrite refuses in preview, nothing applied | per spec | `test_rename_rewrites_metric_and_chart_sql_and_blocked_rename_refuses` | Pass |
+| Drop marks every referencing metric/chart stale at drop time; stale metric excluded from the provider payload | excluded | `test_drop_marks_stale_and_excludes_from_provider_payload` (captured `columns` arg has no `SUM(amount)`) | Pass |
+| Retrieval index rebuilt after rename: new name retrievable, old name is not | per spec | `test_retrieval_index_has_new_name_not_old_after_rename` (docs.json content) | Pass |
+| Apply runs in one transaction; a forced failure leaves the table (and catalog) untouched | untouched | `test_apply_rolls_back_on_failure` | Pass |
+| File-in-use (Ask worker/ML job) → plain message, no stack trace | plain, 409 | `test_file_locked_returns_plain_message_no_stack` (via `datalock.mark_busy`, the real mechanism `app.worker` uses) | Pass |
+| content_version bump invalidates the SQL cache; next identical question re-plans, then caches again | invalidated | `test_cache_invalidated_after_edit_same_question_then_hit` | Pass |
+| Reset restores row_count, content_version, columns, and metric/chart SQL + staleness | exact | `test_reset_restores_row_count_content_version_and_metric` | Pass |
+| Independent pandas on Online Retail (541,909 rows) | match | delete_duplicates 536,641 rows == `pandas.drop_duplicates()`, **1.58 s**; trim/replace(EIRE→Ireland, 8,184 == pandas)/fill all match; rename+ask: re-planned once after rename (content_version changed), repeat = cache hit (0 extra calls), all three answers equal (38); drop → metric stale; reset → row_count 541,909 + content_version restored | Pass |
+| Frontend: Edit data panel (op → preview → confirm), history list, Reset confirm, loading/error, keyboard, ≥14px | per spec | vitest 3/3 | Pass |
+| e2e @1280/390: preview, confirm, history, reset-confirm, axe clean | clean | `dataedit.spec.ts` 2/2 | Pass |
+| ONE full run (pytest, vitest, tsc, build); Playwright scoped to the new spec only (budget) | all green | pytest 363 + vitest 32 (tsc OK, build OK); playwright: dataedit.spec.ts 2 passed (full suite not re-run, per budget) | Pass |
+
+## DQ-3 — edits must reach Predictions + stale-lock safety
+
+Predictions (regression/classification) now train on the dataset's CURRENT `data` view, not
+a static copy of the original upload: `ml.export_current_csv` reads it through a read-only
+connection right before the training subprocess runs and the temp CSV is always removed
+afterwards (success, failure, or timeout). Each experiment records the `content_version` it
+trained on (schema v10); the API flags `stale_data: true` once the dataset has since changed.
+The sidecar lock (DQ-2) is now **portable** (no PID/ctypes — the stage required the app also
+run in the Linux Docker image): staleness is decided from a `{"ts": ...}` written into the
+lock file's content, not filesystem metadata; a lock is abandoned after 5 minutes. Reduced
+test scope this stage (session budget): no full Playwright run (the user runs it once before
+push), no 541k-row live prediction, no Docker memory step — verified instead on a 50,000-row
+Online Retail slice, plus the crafted-data tests.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| Predict reports the post-edit row count, not the original | matches | `test_predict_reports_post_edit_row_count_not_original` | Pass |
+| An experiment is flagged `stale_data` after a later edit | flagged | `test_experiment_flagged_stale_after_a_later_edit` | Pass |
+| Temp export removed after success AND after a forced failure | removed both times | `test_export_removed_after_success_and_after_failure` | Pass |
+| Stale lock (old timestamp) does not block; a fresh one does — portable, no PID | per spec | `test_stale_lock_old_timestamp_does_not_block_fresh_one_does` | Pass |
+| Online Retail 50,000-row slice: delete_duplicates → predict reports the post-edit count | == pandas | app 49,463 == pandas `drop_duplicates()` 49,463 | Pass |
+| Reset → predict reports the original slice count again | == pandas | app 50,000 == pandas 50,000 | Pass |
+| Export seconds on the full 541,909-row file | report | **0.24 s** (export step only; exported 541,909 rows exactly) | Reported |
+| Docker peak memory | report or "not measured" | **not measured** — Docker not running (and out of scope this stage) | Reported |
+| Full backend pytest (`-q`, summary only); no failures, no re-run needed | all green | **367 passed** | Pass |
+| vitest + tsc + build (summary only, no frontend changes this stage) | all green | vitest 32 (11 files), tsc OK, build OK | Pass |
+| Full Playwright run | deferred | **not run this stage** (session-budget correction: the user runs it once before push) | Deferred |
+
+## DEMO-1 — run the app and prepare a demo
+
+Backend (`uvicorn`, dev venv) + frontend (`vite`) started the README's dev-server way (Docker
+there only runs the backend, not the frontend, so it can't serve the full UI demo alone).
+Ports 8000/5173 were already free — nothing stopped. `/api/health`: `status: ok`,
+`schema_version: 10`. Online Retail (541,909 rows) uploaded fresh (catalog was empty) and
+confirmed. The 13-step demo script (`docs/DEMO.md`) was dry-run once live against the real
+server, continuing through any failing step so every step got a result.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| Check data: duplicates + missing CustomerID | report | 10,147 rows involved (5,268 extra copies); 135,080 missing — 4.2 s | Pass |
+| Edit: delete duplicates → row count; Reset → restored | 541,909 ↔ 536,641 | delete 1.7 s, reset 0.3 s | Pass |
+| Ask ×3 with SQL visible, live provider | plain answers | revenue £9,747,747.93; UK £8,187,806.36; invoices 25,900 — 1.5–2.0 s each | Pass |
+| Repeat ask → cache hit | 0 provider calls | `cached: true`, 0.33 s (vs ~2 s) | Pass |
+| Pin 3 + export PDF | 2 pages/item | 6 pages, 6,185 bytes, 0.9 s | Pass |
+| Predictions on a small crafted dataset | plain verdict | verdict **Yes**, 12 rows, 4.5 s | Pass |
+| Forecast refusal (Online Retail, too few months) | refuses | "needs at least 24 complete periods; this series has 12" | Pass |
+| Anomaly (Online Retail) | flags a period | 1 period flagged (2011-11), 2.7 s | Pass |
+| Excel upload → sheet picker | lists sheets | Sheet1/Sheet2 offered, imported Sheet1 — 0.9 s | Pass |
+| All steps, one live run | no failures | **13/13 passed**, 3 real provider calls (4th was the cache hit) | Pass |
+
+## FINAL-2 — wording fix, docs, release gate
+
+Data-check duplicates wording fixed to separate the two real numbers from one query pass:
+"N extra copies (M rows involved)" — N = rows `Delete duplicates` would remove
+(`SUM(n-1)` per group), M = rows belonging to a duplicate group (`SUM(n)` per group); API
+gained a matching `extra_copies` field alongside the existing `duplicate_rows`. README/
+`docs/DEMO.md` updated to the new wording (measured numbers unchanged, already recorded in
+earlier stages). Known limits consolidated: Excel 200,000-row cap + import-time range, no
+cell-by-cell editing, forecast verified on synthetic series only, ISO offset/`Z` unsupported
+(already present).
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| Duplicates wording + test updated | "N extra copies (M rows involved)" | `test_dq1.py` message == `"1 extra copy (2 rows involved)."` on the crafted fixture | Pass |
+| Release scan clean | OK, no key | `release_scan: OK` | Pass |
+| Tracked-file scan (no `.env`/`data/`/`models/`/`.backups/`/`docs/screenshots/`/keys) | none tracked | none | Pass |
+| requirements.txt / package.json match what the app imports | match | reported below | Reported |
+| `docker compose config` valid | valid | valid | Pass |
+| ONE full pytest (`-q`, summary only) | all green | **367 passed** | Pass |
+| vitest + tsc + build (summary only) | all green | vitest 32 (11 files), tsc OK, build OK | Pass |
+
+## AUTO-DASH-1 — auto-propose a dashboard for a dataset
+
+`POST /datasets/{id}/dashboard/propose`: up to 8 tiles from confirmed columns only, each a
+fixed-template SQL run through the shared guard + read-only worker, chart/currency built
+with the existing `answer.build()` (reused, not forked). KPI = SUM of a confirmed
+money/count column; date tile = best measure × first confirmed date column (reuses
+`timeseries.build_sql`/`prepare`, excludes an incomplete last period, says so); Top-5/share
+= best eligible category (same exclusions as category-value sharing — id-like, personal-
+name, contact-looking — at a higher 50-distinct ceiling, since the catalog's own
+`values_eligible` caps at 20) paired with the first **additive** (Total) measure available,
+falling back to the best measure overall. Share-of-total only when the measure is SUM/COUNT
+(`suggestions._agg`), never an average/price. `POST /dashboard/create` re-derives every
+tile's SQL/chart/currency from the current catalog via the same `build_tile()` function —
+only the (length-capped) title is taken from the client; a tampered or stale spec is ignored
+or silently dropped. Session budget respected: 6 backend tests, 2 vitest, no Playwright.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| KPI tile value == independent sum | match | `test_kpi_tile_matches_independent_sum` | Pass |
+| Date tile excludes an incomplete last period and says so | per spec | `test_date_tile_excludes_incomplete_period_and_notes_it` | Pass |
+| Top-5 excludes id-like/personal-name/contact-looking/>50-distinct columns | excluded | `test_top5_excludes_id_like_personal_name_contact_and_too_many_distinct` | Pass |
+| Share tile only for a SUM/COUNT measure, never average/price | gated | `test_share_tile_only_for_sum_count_measure` | Pass |
+| create() ignores tampered sql/currency/chart_spec; a bogus spec is dropped, not crashed | ignored/dropped | `test_create_ignores_tampered_sql_currency_and_drops_bogus_spec` | Pass |
+| 0 provider calls on propose + create; no cell value in any returned SQL | 0 calls | `test_propose_and_create_zero_provider_calls_no_cell_value_leak` | Pass |
+| Independent pandas on Online Retail: KPI value, top-category leader, monthly exclusion, created-dashboard PDF page count | all match | `Quantity` KPI **5,176,450** == pandas; Top-5 leader **United Kingdom** == pandas; monthly tile excluded Dec-2011 + noted it; 4 tiles created → **8-page** PDF (2/tile) | Pass |
+| Seconds to propose on 541,909 rows | report | **2.3 s** | Reported |
+| Frontend: Build dashboard button, review (checkbox + editable title + chart preview), Create, loading/empty/error, keyboard, ≥14px | per spec | vitest 2/2 | Pass |
+| ONE full run (pytest `-q` summary, vitest + tsc + build once); no Playwright (budget) | all green | pytest 373 + vitest 34 (12 files), tsc OK, build OK | Pass |
+
+## PLAIN-1 — plain-English results for Predictions, Forecast, Anomaly
+
+Presentation-only rewrite of `Predictions.tsx`'s three result cards: a bold one-line
+headline + up to 2 plain sentences + at most one caution line, with model names, metric
+names and jargon (MAE, RMSE, R2, baseline, holdout, F1, seed, split, leakage, "verdict")
+moved into a collapsed `<details>` "How we checked" section. `verdictHeadline()` is the
+ONE place Yes/Weakly/No becomes display text (unit-tested per branch); `verdictBody()`
+supplies the second sentence/caution. No backend change, no new computation -- every
+number still comes from the existing `result`/`metrics` fields, only reworded/reformatted.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| `verdictHeadline` has a unit test per branch (Yes/Weakly/No) | 3 tests | `describe("verdictHeadline...")`, 3 tests | Pass |
+| `verdictBody` has a unit test per branch | 3 tests | `describe("verdictBody")`, 3 tests | Pass |
+| Forecast card shows the plain headline/sentence, a future row, and a collapsed (then opened) "How we checked" | per spec | `test("forecast task shows the plain headline...")` | Pass |
+| Anomaly card shows the plain headline + table; the <24-period seasonal caution still appears, and is hidden at >=24 periods | per spec | `test("anomaly task runs...")`, `test("anomaly caveat is hidden...")` | Pass |
+| No jargon word appears in the main (non-collapsed) view | absent | reworded per the stage's exact wording templates | Pass |
+| ONE full run (pytest `-q` summary, vitest + tsc + build once); no Playwright (budget) | all green | pytest 373/373, vitest 40/40 (12 files), tsc OK, build OK | Pass |
+
+## AUTO-DASH-2 — saved metrics become KPI tiles
+
+Each non-stale saved Metric that returns a single value becomes a KPI tile (`autodash.py`'s
+"metric" spec kind), listed first, inside the existing 8-tile cap, through the same
+guard + read-only worker + `answer.build()` path as every other tile. `create()` always
+re-fetches the metric by id from the DB (never trusts client sql/currency); currency comes
+only from `answer.currency_for()`'s existing exact-SQL-match rule (never new logic). A
+dataset with no saved metrics behaves exactly as before.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| Metric KPI tile value + currency match an independent calc; listed first | match, first | `test_metric_kpi_tile_listed_first_matches_independent_sum_and_currency` | Pass |
+| A stale metric is excluded from propose AND create | excluded | `test_stale_metric_excluded_from_propose_and_create` | Pass |
+| `create()` re-derives from the CURRENT db row (sql/currency edited after propose), not the client's | re-derived | `test_create_recomputes_metric_tile_from_current_db_row_not_client` | Pass |
+| Frontend: a `spec.kind: "metric"` tile renders with no new code (generic tile shape) | renders | vitest 1/1 | Pass |
+| Independent pandas on Online Retail: a "net revenue" metric's KPI tile | match | **9,747,747.93** == pandas; listed first; currency GBP; 5 tiles -> **10-page** PDF | Pass |
+| ONE full run (pytest `-q` summary, vitest + tsc + build once); no Playwright (budget) | all green | pytest 376/376, vitest 41/41 (12 files), tsc OK, build OK | Pass |
+
+## INTERACT-1 — clickable dashboard tiles with "What changed"
+
+A date-series tile's change badge (`app/change.py`) is detected by matching the tile's SQL
+against the exact shape `timeseries.build_sql` produces, and computed from the result the
+tile already fetched to draw its chart -- never a second query (`charts.render()` and
+`autodash.build_tile`'s "date" branch both pass their own already-executed result through
+it). Clicking the badge calls `POST /dashboard/items/{id}/explain` (pinned) or
+`POST /datasets/{id}/dashboard/explain` (an unsaved propose tile; re-derived from `spec`
+against the current catalog, never trusting client SQL) -- both built on `app/explain.py`,
+which re-runs the tile's own (date_col, measure, agg, period) through the shared guard +
+read-only worker: the last two complete periods' totals, up to 3 eligible category columns
+(same eligibility as the Top-5 tile) broken into top-5 contributors by absolute change, a
+share-of-change for additive (SUM/COUNT) measures only, and a fixed cause-free caution.
+Frontend: a shared `ChangePanel` component (used by both `Dashboard.tsx` and the AutoDash
+propose preview) renders the badge, the panel, and reuses the existing `TilePreview`
+chart rendering (no new chart types). Each contributor's "Ask about {value}" button and the
+panel's free-text box navigate to `/ask` with `location.state.thread` seeded from the
+tile's own question+SQL -- an extension of Ask's existing `location.state` pattern (already
+used by Home's "Ask about this"), not new thread code. Session budget: 6 backend tests, 2
+vitest, no Playwright.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| `change.detect`/`badge` round-trip both `timeseries.build_sql` periods; any other SQL shape -> no badge | round-trips | `test_change_badge_detects_both_build_sql_periods_else_none` | Pass |
+| Dashboard item renders chart+badge from ONE query (no extra query for the badge) | 1 query | `test_dashboard_item_shows_chart_and_badge_from_one_query` | Pass |
+| Explain contributors match an independent (hand-computed) calculation | match | `test_explain_item_contributors_match_independent_calculation` | Pass |
+| Unsaved propose-tile explain == pinned-item explain for the same series | equal | `test_explain_for_unsaved_propose_tile_matches_pinned_explain` | Pass |
+| Non-date chart has no badge; its explain is refused (400) | refused | `test_non_date_chart_has_no_badge_and_explain_is_refused` | Pass |
+| 0 provider calls from either explain endpoint | 0 calls | `test_explain_zero_provider_calls` | Pass |
+| Independent pandas on Online Retail: last complete month (Nov 2011) vs prior (Oct 2011), the two totals, the % change, top-5 country contributors | all match | **740,286** vs **570,532**, up **29.8%**; United Kingdom +186,669, Netherlands -8,568, Germany -4,714, Sweden -4,189, France +3,349 -- all == pandas | Pass |
+| Seconds for explain on 541,909 rows | report | **2.73 s** | Reported |
+| Frontend: badge click opens panel, focus returns to the badge on close, loading/error states | per spec | vitest 2/2 | Pass |
+| 390px no-clipping / >=14px text | visual check | not run (no Playwright this budget); reuses the same `text-base`/table/`overflow-x-auto` classes already Playwright-verified at 390px elsewhere (e.g. Predictions) | Not measured |
+| ONE full run (pytest `-q` summary, vitest + tsc + build once); no Playwright (budget) | all green | pytest 382 + vitest 43 (13 files), tsc OK, build OK | Pass |
+
+## FINAL-3 — finish remaining items (PLAIN-1, AUTO-DASH-2 confirmed; mobile fixes; docs verify)
+
+ITEM A (PLAIN-1) and ITEM B (AUTO-DASH-2) were already complete (see their own sections
+above, added in this pass) -- confirmed by re-reading the code and re-running their tests,
+no changes needed. ITEM C: code-inspected `Dashboard.tsx`, `ChangePanel.tsx`, `TilePreview`/
+AutoDash review (`Datasets.tsx`), and the `Predictions.tsx` result cards for 390px clipping,
+`min-w-0`, `overflow-x-auto`, >=14px text and >=44px touch targets; fixed every control
+missing a touch-target class (none were missing `overflow-x-auto`/`min-w-0`/text-size --
+those were already compliant). ITEM D: verified every factual claim in
+`docs/HOW_IT_WORKS.md` against the code/README/STAGE_STATUS -- all already agreed, no line
+needed changing; added the README pointer line; confirmed the doc is tracked (not
+gitignored) and has no secret-looking strings.
+
+Item C fixes (all additive CSS classes, no behaviour change):
+- `ChangePanel.tsx`: badge trigger button, "Close" button, and each "Ask about {value}"
+  button had no touch-target sizing -> added `min-h-11 ... md:min-h-0`; the follow-up
+  `<input>` had no `min-w-0` on a `flex-1` flex child -> added it.
+- `Datasets.tsx` (AutoDash review): the tile checkbox+title `<label>` had no touch-target
+  height -> added `min-h-11 ... md:min-h-0` to the label; the title `<input>` had no
+  `min-w-0` -> added it.
+- `Dashboard.tsx`: the "Export PDF" button had no touch-target sizing -> added
+  `min-h-11 ... md:min-h-0`.
+- `Predictions.tsx`: the "Run"/"Run prediction" button and the "Download JSON" link had no
+  touch-target sizing -> added it; both "How we checked" `<summary>` toggles had no
+  touch-target sizing -> added it; the saved-experiments reopen `<li>` had no `min-w-0`
+  (a long target/task name could force the row wider than the viewport) -> added
+  `min-w-0 truncate` to the row and its button.
+- Not fixed (pre-existing, app-wide, out of this stage's named files): the project's
+  `min-h-11`/`min-h-[2.75rem]` convention resolves to **38.5px**, not 44px, because
+  `src/index.css` sets the html root font-size to **14px** (so `rem`-based Tailwind
+  spacing scales down with it) -- every `min-h-11` button in the whole app is 5.5px short
+  of 44px. Flagged, not fixed: fixing it would mean touching every button site-wide, far
+  beyond this stage's named components.
+
+Item D: no disagreeing line was found between `docs/HOW_IT_WORKS.md` and the
+code/README/STAGE_STATUS (every number/claim in its two sections -- AUTO-DASH-1 and
+INTERACT-1 -- matched exactly). The doc does not yet cover predictions/forecast/anomaly
+rules, eval pass rates, versions, or edit operations at all (no section exists for them);
+since item D's instruction was to fix disagreeing lines, not author new sections, none
+were added.
+
+| Exit check | Expected | Measured | Status |
+| --- | --- | --- | --- |
+| Item A (PLAIN-1) still in place | confirmed | `verdictHeadline`/`verdictBody` present in `Predictions.tsx`; tests re-run | Pass |
+| Item B (AUTO-DASH-2) still in place | confirmed | `kind == "metric"` branch present in `autodash.py`; tests re-run | Pass |
+| Item C: touch-target / clipping fixes listed above | each fixed | 8 class-only edits across 4 files, listed above | Pass |
+| Item D: HOW_IT_WORKS.md fact-checked; README pointer added; not gitignored; no secrets | verified | 0 disagreeing lines; README line added; `git check-ignore` confirmed tracked; secret-pattern grep: 0 matches | Pass |
+| ONE full run (pytest `-q` summary, vitest + tsc + build once); no Playwright (budget) | all green | pytest 382/382, vitest 43/43 (13 files, `--no-file-parallelism` -- default parallel run hit one environment-timing flake under full-suite CPU load, isolated/serial run was clean), tsc OK, build OK | Pass |

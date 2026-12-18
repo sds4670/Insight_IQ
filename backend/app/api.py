@@ -1,19 +1,22 @@
 import hashlib
 import json
+import re
+import time
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from . import charts as charts_mod
-from . import embeddings, knowledge, ml, pdf as pdf_mod, profiling, sqlcache, suggestions, timeseries, workflow, worker, xlsx
+from . import autodash, datacheck, dataedit, embeddings, explain as explain_mod, fx, knowledge, llm, ml, pdf as pdf_mod, profiling, sqlcache, suggestions, timeseries, workflow, worker, xlsx
+from . import sql_validator
 from .sql_validator import is_valid
 from .db import get_sessionmaker
 from .metric_run import MetricRunError, run_metric
-from .models import (Chart, Column, Dashboard, DashboardItem, Dataset, Metric, MlExperiment,
-                     Project, Revision)
+from .models import (Chart, Column, Dashboard, DashboardItem, Dataset, EditLog, Metric,
+                     MlExperiment, Project, Revision)
 from .prompts import PROMPT_VERSION
 from .settings import settings
 from .sql_validator import InvalidSQL, validate
@@ -40,12 +43,17 @@ class ProjectIn(BaseModel):
     name: str
 
 
+def _project_dict(p: Project) -> dict:
+    return {"id": p.id, "name": p.name, "is_default": p.is_default,
+            "display_currency": p.display_currency}
+
+
 @router.get("/projects")
 def list_projects():
     Session = get_sessionmaker()
     with Session() as s:
         rows = s.execute(select(Project)).scalars().all()
-        return [{"id": p.id, "name": p.name, "is_default": p.is_default} for p in rows]
+        return [_project_dict(p) for p in rows]
 
 
 @router.post("/projects")
@@ -55,7 +63,48 @@ def create_project(body: ProjectIn):
         p = Project(name=body.name, is_default=False)
         s.add(p)
         s.commit()
-        return {"id": p.id, "name": p.name, "is_default": p.is_default}
+        return _project_dict(p)
+
+
+# CURRENCY-1: an optional, per-project display currency. Null means "show each value
+# in its own confirmed currency" (today's behaviour). Conversion itself happens where
+# each value is already formatted (answer.build / charts.render) -- this just stores
+# the choice and reports it back.
+class ProjectCurrencyIn(BaseModel):
+    currency: str | None = None
+
+
+@router.put("/projects/{project_id}/currency")
+def set_project_currency(project_id: int, body: ProjectCurrencyIn):
+    if body.currency is not None and body.currency not in fx.SUPPORTED:
+        raise HTTPException(400, f"Unsupported currency. Choose one of: {', '.join(fx.SUPPORTED)}")
+    Session = get_sessionmaker()
+    with Session() as s:
+        p = s.get(Project, project_id)
+        if p is None:
+            raise HTTPException(404, "Project not found")
+        p.display_currency = body.currency
+        s.commit()
+        return _project_dict(p)
+
+
+class CurrencyParseIn(BaseModel):
+    text: str
+
+
+_CURRENCY_WORDS = re.compile(
+    r"\b(currency|dollars?|usd|pounds?|gbp|sterling|euros?|eur|yen|jpy)\b", re.I)
+
+
+@router.post("/projects/{project_id}/currency/parse")
+def parse_currency_request(project_id: int, body: CurrencyParseIn):
+    """CURRENCY-1: does this free-text question ask to change the display currency? A
+    cheap keyword check gates the LLM call (never spent on an ordinary question); with
+    no LLM configured, or no match, this is just {"currency": null} -- the normal /ask
+    flow is unaffected either way."""
+    if not _CURRENCY_WORDS.search(body.text):
+        return {"currency": None}
+    return {"currency": llm.parse_currency(body.text, fx.SUPPORTED)}
 
 
 # ---------- datasets ----------
@@ -137,7 +186,334 @@ def get_dataset(dataset_id: int):
             "confirmed": d.confirmed,
             "share_category_values": d.share_category_values,
             "columns": [_column_dict(c) for c in cols],
+            # DQ-1: the last cached check result, shown automatically on open (never recomputed here).
+            "check_result": (
+                {**json.loads(d.check_result), "cached": True}
+                if d.check_result and d.check_version == d.content_version else None
+            ),
+            # DQ-2: whether a pristine copy exists (an edit has been applied at least once).
+            "has_edits": bool(d.pristine_path),
         }
+
+
+# ---------- data check (DQ-1; 0 provider calls) ----------
+def _check_columns(cols: list[Column]) -> list[dict]:
+    return [{"name": c.name, "sql_type": c.sql_type, "confirmed": c.confirmed,
+             "failed_count": c.failed_count, "date_format": c.date_format} for c in cols]
+
+
+@router.post("/datasets/{dataset_id}/check")
+def check_dataset(dataset_id: int, force: bool = False):
+    Session = get_sessionmaker()
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise HTTPException(404, "Dataset not found.")
+        cols = s.execute(
+            select(Column).where(Column.dataset_id == dataset_id).order_by(Column.ordinal)
+        ).scalars().all()
+        if not force and d.check_version == d.content_version and d.check_result:
+            return {**json.loads(d.check_result), "cached": True}
+        col_dicts = _check_columns(cols)
+        duckdb_path, content_version, row_count = d.duckdb_path, d.content_version, d.row_count
+
+    t0 = time.perf_counter()
+    raw = datacheck.run_check(duckdb_path, col_dicts, row_count)
+    findings = datacheck.build_findings(raw, col_dicts)
+    seconds = round(time.perf_counter() - t0, 3)
+    body = {
+        "row_count": raw["row_count"], "column_count": len(col_dicts),
+        "duplicate_rows": raw["duplicate_rows"], "extra_copies": raw["extra_copies"],
+        "date_ranges": raw["date_ranges"],
+        "findings": findings, "truncated": raw["truncated"], "seconds": seconds,
+    }
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is not None:
+            d.check_version = content_version
+            d.check_result = json.dumps(body)
+            s.commit()
+    return {**body, "cached": False}
+
+
+@router.get("/datasets/{dataset_id}/check/examples")
+def check_examples(dataset_id: int, column: str, kind: str, limit: int = 20, offset: int = 0):
+    Session = get_sessionmaker()
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise HTTPException(404, "Dataset not found.")
+        col = s.execute(select(Column).where(Column.dataset_id == dataset_id,
+                                             Column.name == column)).scalar_one_or_none()
+        if col is None:
+            raise HTTPException(400, f"Unknown column: {column}")
+        duckdb_path, sql_type = d.duckdb_path, col.sql_type
+    n = max(1, min(int(limit), 20))
+    sql = datacheck.example_sql(kind, column, n, max(0, int(offset)), sql_type=sql_type)
+    if sql is None:
+        raise HTTPException(400, "No examples are available for this finding.")
+    ok, _msg = is_valid(sql)
+    if not ok:
+        raise HTTPException(400, "This example query is not allowed.")
+    res = worker.run_sql(duckdb_path, sql)
+    if "ok" not in res:
+        return {"rows": []}
+    return {"rows": [{"row_number": r[0], "value": r[1]} for r in res["ok"]["rows"]]}
+
+
+# ---------- dataset edit operations (DQ-2; 0 provider calls) ----------
+class EditIn(BaseModel):
+    op: str
+    column: str | None = None
+    new_name: str | None = None
+    find: str | None = None
+    replace_to: str | None = None
+    case_sensitive: bool = True
+    fill_value: str | None = None
+
+
+def _column_snapshot(c: Column) -> dict:
+    return {"name": c.name, "ordinal": c.ordinal, "sql_type": c.sql_type, "raw_type": c.raw_type,
+            "missing_count": c.missing_count, "failed_count": c.failed_count,
+            "description": c.description, "unit": c.unit, "currency": c.currency,
+            "suggested_unit": c.suggested_unit, "suggested_currency": c.suggested_currency,
+            "detected_date_format": c.detected_date_format, "date_format": c.date_format,
+            "confirmed": c.confirmed, "share_values": c.share_values,
+            "values_eligible": c.values_eligible, "category_values": c.category_values}
+
+
+def _edit_validate(body: EditIn, cols: list[Column]) -> None:
+    if body.op not in dataedit.OPS:
+        raise HTTPException(400, f"Unknown operation: {body.op}")
+    by_name = {c.name: c for c in cols}
+    if body.op in ("rename", "drop", "trim", "delete_missing", "replace", "fill"):
+        if not body.column or body.column not in by_name:
+            raise HTTPException(400, f"Unknown column: {body.column}")
+    if body.op == "rename":
+        if not body.new_name or not body.new_name.strip():
+            raise HTTPException(400, "Enter a new column name.")
+        if body.new_name in by_name and body.new_name != body.column:
+            raise HTTPException(400, f"A column named '{body.new_name}' already exists.")
+    if body.op == "replace" and body.find is None:
+        raise HTTPException(400, "Enter the exact value to find.")
+    if body.op == "fill" and body.fill_value is None:
+        raise HTTPException(400, "Enter a value to fill missing cells with.")
+
+
+def _rename_blockers_or_400(column: str, new_name: str, mets: list[Metric], charts: list[Chart]):
+    upd_m, upd_c, blockers = dataedit.plan_rename_references(
+        column, new_name,
+        [{"id": m.id, "name": m.name, "sql": m.sql} for m in mets],
+        [{"id": c.id, "title": c.title, "sql": c.sql} for c in charts])
+    if blockers:
+        labels = ", ".join(f"{b['kind']} '{b['label']}'" for b in blockers)
+        raise HTTPException(
+            400, f"Renaming '{column}' would break: {labels}. Nothing was changed. "
+                 "Update or remove them first.")
+    return upd_m, upd_c
+
+
+@router.post("/datasets/{dataset_id}/edit/preview")
+def edit_preview(dataset_id: int, body: EditIn):
+    Session = get_sessionmaker()
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise HTTPException(404, "Dataset not found.")
+        cols = s.execute(select(Column).where(Column.dataset_id == dataset_id)).scalars().all()
+        _edit_validate(body, cols)
+        duckdb_path = d.duckdb_path
+        all_col_names = [c.name for c in cols]
+        if body.op == "rename":
+            mets = s.execute(select(Metric).where(Metric.dataset_id == dataset_id)).scalars().all()
+            charts = s.execute(select(Chart).where(Chart.dataset_id == dataset_id)).scalars().all()
+            _rename_blockers_or_400(body.column, body.new_name, mets, charts)
+    try:
+        return dataedit.preview(
+            duckdb_path, body.op, column=body.column, new_name=body.new_name, find=body.find,
+            case_sensitive=body.case_sensitive, fill_value=body.fill_value,
+            all_columns=all_col_names)
+    except dataedit.EditError as e:
+        code = 409 if "in use" in str(e).lower() else 400
+        raise HTTPException(code, str(e))
+
+
+@router.post("/datasets/{dataset_id}/edit/apply")
+def edit_apply(dataset_id: int, body: EditIn):
+    Session = get_sessionmaker()
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise HTTPException(404, "Dataset not found.")
+        cols = s.execute(
+            select(Column).where(Column.dataset_id == dataset_id).order_by(Column.ordinal)
+        ).scalars().all()
+        _edit_validate(body, cols)
+        mets = s.execute(select(Metric).where(Metric.dataset_id == dataset_id)).scalars().all()
+        charts = s.execute(select(Chart).where(Chart.dataset_id == dataset_id)).scalars().all()
+        duckdb_path = d.duckdb_path
+        all_col_names = [c.name for c in cols]
+
+        rename_plan = None
+        if body.op == "rename":
+            rename_plan = _rename_blockers_or_400(body.column, body.new_name, mets, charts)
+        drop_refs = None
+        if body.op == "drop":
+            drop_refs = dataedit.find_drop_references(
+                body.column, [{"id": m.id, "sql": m.sql} for m in mets],
+                [{"id": c.id, "sql": c.sql} for c in charts])
+
+        # Pristine snapshot on the FIRST edit only -- captures the state before this edit.
+        if not d.pristine_path:
+            snap = {"content_version": d.content_version, "row_count": d.row_count,
+                    "columns": [_column_snapshot(c) for c in cols],
+                    "metrics": [{"id": m.id, "sql": m.sql, "stale": m.stale} for m in mets],
+                    "charts": [{"id": c.id, "sql": c.sql, "stale": c.stale} for c in charts]}
+            pristine_path = dataedit.snapshot_file_if_first_edit(duckdb_path, None)
+            d.pristine_path = pristine_path
+            d.pristine_meta = json.dumps(snap)
+
+        try:
+            if body.op == "rename":
+                confirmed = [{"name": c.name, "sql_type": c.sql_type, "confirmed": c.confirmed,
+                             "date_format": c.date_format} for c in cols]
+                new_count = dataedit.apply_rename(duckdb_path, body.column, body.new_name, confirmed)
+                affected = {"rows_affected": new_count, "columns_affected": 1}
+            elif body.op == "drop":
+                remaining = [{"name": c.name, "sql_type": c.sql_type, "confirmed": c.confirmed,
+                             "date_format": c.date_format} for c in cols if c.name != body.column]
+                new_count = dataedit.apply_drop(duckdb_path, body.column, remaining)
+                affected = {"rows_affected": new_count, "columns_affected": 1}
+            elif body.op == "trim":
+                n = dataedit.apply_trim(duckdb_path, body.column)
+                affected = {"rows_affected": n, "columns_affected": 1}
+            elif body.op == "delete_duplicates":
+                before, after = dataedit.apply_delete_duplicates(duckdb_path, all_col_names)
+                affected = {"rows_affected": before - after, "columns_affected": 0}
+                d.row_count = after
+            elif body.op == "delete_missing":
+                removed, after = dataedit.apply_delete_missing(duckdb_path, body.column)
+                affected = {"rows_affected": removed, "columns_affected": 0}
+                d.row_count = after
+            elif body.op == "replace":
+                n = dataedit.apply_replace(duckdb_path, body.column, body.find,
+                                           body.replace_to or "", body.case_sensitive)
+                affected = {"rows_affected": n, "columns_affected": 1}
+            elif body.op == "fill":
+                n = dataedit.apply_fill(duckdb_path, body.column, body.fill_value or "")
+                affected = {"rows_affected": n, "columns_affected": 1}
+            else:
+                raise HTTPException(400, f"Unknown operation: {body.op}")
+        except dataedit.EditError as e:
+            code = 409 if "in use" in str(e).lower() else 400
+            raise HTTPException(code, str(e))
+
+        # ---- catalog side effects (only reached once the physical write succeeded) ----
+        if body.op == "rename":
+            by_id_m = {m.id: m for m in mets}
+            by_id_c = {c.id: c for c in charts}
+            for u in rename_plan[0]:
+                by_id_m[u["id"]].sql = u["sql"]
+            for u in rename_plan[1]:
+                by_id_c[u["id"]].sql = u["sql"]
+            for c in cols:
+                if c.name == body.column:
+                    c.name = body.new_name
+        elif body.op == "drop":
+            m_ids, c_ids = drop_refs
+            by_id_m = {m.id: m for m in mets}
+            by_id_c = {c.id: c for c in charts}
+            for mid in m_ids:
+                by_id_m[mid].stale = True
+            for cid in c_ids:
+                by_id_c[cid].stale = True
+            dropped = next(c for c in cols if c.name == body.column)
+            s.delete(dropped)
+
+        d.edit_version += 1
+        d.content_version = dataedit.bump_content_version(d.content_version, d.edit_version)
+        s.add(EditLog(dataset_id=dataset_id, op=body.op, column_name=body.column,
+                      affected_count=affected["rows_affected"]))
+        s.flush()
+        _rebuild_view(s, dataset_id, duckdb_path)
+        _rebuild_knowledge(s, dataset_id)
+        s.commit()
+        detail = get_dataset(dataset_id)
+    return {**affected, "dataset": detail}
+
+
+@router.post("/datasets/{dataset_id}/edit/reset")
+def edit_reset(dataset_id: int):
+    Session = get_sessionmaker()
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise HTTPException(404, "Dataset not found.")
+        if not d.pristine_path:
+            raise HTTPException(400, "No edits have been made yet, so there is nothing to reset.")
+        duckdb_path, pristine_path, meta_json = d.duckdb_path, d.pristine_path, d.pristine_meta
+
+    try:
+        result = dataedit.reset_to_pristine(duckdb_path, pristine_path)
+    except dataedit.EditError as e:
+        code = 409 if "in use" in str(e).lower() else 400
+        raise HTTPException(code, str(e))
+
+    meta = json.loads(meta_json or "{}")
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        d.row_count = result["row_count"]
+        d.content_version = meta.get("content_version") or d.content_version
+        d.edit_version = 0
+        existing = {c.name: c for c in s.execute(
+            select(Column).where(Column.dataset_id == dataset_id)).scalars().all()}
+        snap_names = set()
+        for cs in meta.get("columns", []):
+            snap_names.add(cs["name"])
+            c = existing.get(cs["name"])
+            if c is None:
+                c = Column(dataset_id=dataset_id, name=cs["name"])
+                s.add(c)
+            for k, v in cs.items():
+                if k != "name":
+                    setattr(c, k, v)
+        for name, c in existing.items():
+            if name not in snap_names:
+                s.delete(c)
+        # restore saved metrics / charts to their pre-edit SQL and staleness
+        mets_by_id = {m.id: m for m in s.execute(
+            select(Metric).where(Metric.dataset_id == dataset_id)).scalars().all()}
+        for ms in meta.get("metrics", []):
+            m = mets_by_id.get(ms["id"])
+            if m is not None:
+                m.sql, m.stale = ms["sql"], ms["stale"]
+        charts_by_id = {c.id: c for c in s.execute(
+            select(Chart).where(Chart.dataset_id == dataset_id)).scalars().all()}
+        for cs in meta.get("charts", []):
+            c = charts_by_id.get(cs["id"])
+            if c is not None:
+                c.sql, c.stale = cs["sql"], cs["stale"]
+        s.add(EditLog(dataset_id=dataset_id, op="reset", column_name=None,
+                      affected_count=result["row_count"]))
+        s.flush()
+        _rebuild_view(s, dataset_id, duckdb_path)
+        _rebuild_knowledge(s, dataset_id)
+        s.commit()
+        return get_dataset(dataset_id)
+
+
+@router.get("/datasets/{dataset_id}/edit/log")
+def edit_log_list(dataset_id: int):
+    Session = get_sessionmaker()
+    with Session() as s:
+        if s.get(Dataset, dataset_id) is None:
+            raise HTTPException(404, "Dataset not found.")
+        rows = s.execute(
+            select(EditLog).where(EditLog.dataset_id == dataset_id).order_by(EditLog.id.desc())
+        ).scalars().all()
+        return [{"id": r.id, "op": r.op, "column": r.column_name,
+                "affected_count": r.affected_count, "created_at": r.created_at.isoformat()}
+                for r in rows]
 
 
 class _SheetChoice(Exception):
@@ -303,7 +679,8 @@ def _rebuild_knowledge(s, dataset_id: int) -> None:
         select(Column).where(Column.dataset_id == dataset_id).order_by(Column.ordinal)
     ).scalars().all()
     mets = s.execute(select(Metric).where(Metric.dataset_id == dataset_id)).scalars().all()
-    docs = knowledge.build_docs(d, cols, mets)
+    # DQ-2: a stale metric (its column was dropped) is excluded from the retrieval index too.
+    docs = knowledge.build_docs(d, cols, [m for m in mets if not m.stale])
     try:
         embeddings.build(dataset_id, docs)
     except Exception:
@@ -441,6 +818,7 @@ def _metric_dict(m: Metric) -> dict:
         "description": m.description,
         "sql": m.sql,
         "currency": m.currency,
+        "stale": m.stale,   # DQ-2: true once a column it references was dropped
     }
 
 
@@ -633,7 +1011,8 @@ def ask(body: AskIn):
              )}
             for c in cols
         ]
-        saved = [{"name": m.name, "sql": m.sql, "currency": m.currency} for m in mets]
+        # DQ-2: a metric left stale by a column drop is excluded from the provider payload.
+        saved = [{"name": m.name, "sql": m.sql, "currency": m.currency} for m in mets if not m.stale]
         # ASK-UX-2: eligible categories for "next questions" (same rule as suggestions.build),
         # read straight from the catalog flags/distinct counts -- not the sharing opt-in, and
         # never added to the provider payload.
@@ -664,11 +1043,16 @@ class PredictIn(BaseModel):
     features: list[str] | None = None
 
 
-def _experiment_row(e: MlExperiment) -> dict:
+def _experiment_row(e: MlExperiment, current_content_version: str | None = None) -> dict:
     return {
         "id": e.id, "dataset_id": e.dataset_id, "task": e.task, "target": e.target,
         "features": json.loads(e.features or "[]"), "status": e.status,
         "verdict": e.verdict, "error": e.error, "created_at": e.created_at.isoformat(),
+        # DQ-3: the dataset content_version this experiment trained on, and whether the
+        # dataset has since changed (an edit, reset, or re-confirm).
+        "content_version": e.content_version,
+        "stale_data": bool(current_content_version and e.content_version
+                          and e.content_version != current_content_version),
     }
 
 
@@ -681,6 +1065,11 @@ def predict(dataset_id: int, body: PredictIn):
         d = s.get(Dataset, dataset_id)
         if d is None:
             raise HTTPException(404, "Dataset not found.")
+        if not d.confirmed:
+            # Confirming is what creates the typed `data` view the ML worker reads
+            # (export_current_csv runs `SELECT * FROM data`); only a raw table exists
+            # before that, so training would otherwise fail with a raw CatalogException.
+            raise HTTPException(400, "Confirm this dataset's column types first.")
         cols = s.execute(
             select(Column).where(Column.dataset_id == d.id).order_by(Column.ordinal)
         ).scalars().all()
@@ -695,12 +1084,15 @@ def predict(dataset_id: int, body: PredictIn):
                 raise HTTPException(400, "The target column cannot also be a feature.")
         tcol = by_name[body.target]
         exp = MlExperiment(dataset_id=d.id, task=body.task, target=body.target,
-                           features=json.dumps(body.features or []), status="running")
+                           features=json.dumps(body.features or []), status="running",
+                           content_version=d.content_version)
         s.add(exp)
         s.flush()
         exp_id = exp.id
         job = {
-            "csv_path": ml.uploaded_csv(d.duckdb_path),
+            # DQ-3: the current `data` view is exported fresh at run time, not a static
+            # copy of the original upload -- see ml.export_current_csv / ml._run.
+            "duckdb_path": d.duckdb_path,
             "task": body.task, "target": body.target, "features": body.features,
             "unit": tcol.unit, "currency": tcol.currency,
             "experiment_dir": str(ml.exp_dir(exp_id)),
@@ -714,11 +1106,13 @@ def predict(dataset_id: int, body: PredictIn):
 def list_experiments(dataset_id: int):
     Session = get_sessionmaker()
     with Session() as s:
+        d = s.get(Dataset, dataset_id)
         rows = s.execute(
             select(MlExperiment).where(MlExperiment.dataset_id == dataset_id)
             .order_by(MlExperiment.id.desc())
         ).scalars().all()
-        return [_experiment_row(e) for e in rows]
+        cv = d.content_version if d else None
+        return [_experiment_row(e, cv) for e in rows]
 
 
 @router.get("/experiments/{experiment_id}")
@@ -728,9 +1122,24 @@ def get_experiment(experiment_id: int):
         e = s.get(MlExperiment, experiment_id)
         if e is None:
             raise HTTPException(404, "Experiment not found.")
-        row = _experiment_row(e)
+        d = s.get(Dataset, e.dataset_id)
+        row = _experiment_row(e, d.content_version if d else None)
+        proj = s.get(Project, d.project_id) if d else None
+        display_currency = proj.display_currency if proj else None
     if row["status"] == "done":          # reopen reads the saved card -- no retraining
-        row["result"] = ml.result_card(experiment_id)
+        result = ml.result_card(experiment_id)
+        # CURRENCY-1: the one money value this card carries is typical_miss (and the
+        # baseline error it's compared against, same units) -- converted here, once,
+        # using the currency already attached to the trained target column.
+        tm = result.get("typical_miss") if result else None
+        if tm and tm.get("currency") and display_currency:
+            value, currency = fx.convert(tm["value"], tm["currency"], display_currency)
+            base_err, _ = fx.convert(result["metrics"]["baseline_test_err"], tm["currency"], display_currency)
+            test_err, _ = fx.convert(result["metrics"]["test_err"], tm["currency"], display_currency)
+            tm["value"], tm["currency"] = value, currency
+            result["metrics"]["baseline_test_err"] = base_err
+            result["metrics"]["test_err"] = test_err
+        row["result"] = result
     return row
 
 
@@ -846,7 +1255,8 @@ class ChartRenameIn(BaseModel):
 
 def _chart_summary(ch: Chart) -> dict:
     return {"id": ch.id, "dataset_id": ch.dataset_id, "project_id": ch.project_id,
-            "title": ch.title, "question": ch.question, "created_at": ch.created_at.isoformat()}
+            "title": ch.title, "question": ch.question, "created_at": ch.created_at.isoformat(),
+            "stale": ch.stale}   # DQ-2: true once a column it references was dropped
 
 
 def _default_dashboard(s, project_id: int) -> Dashboard:
@@ -858,6 +1268,129 @@ def _default_dashboard(s, project_id: int) -> Dashboard:
         s.add(d)
         s.flush()
     return d
+
+
+# ---------- auto-dashboard (AUTO-DASH-1; 0 provider calls) ----------
+def _autodash_columns(cols: list[Column]) -> list[dict]:
+    return [{"name": c.name, "sql_type": c.sql_type, "unit": c.unit, "currency": c.currency,
+            "confirmed": c.confirmed, "date_format": c.date_format, "ordinal": c.ordinal}
+            for c in cols]
+
+
+@router.post("/datasets/{dataset_id}/dashboard/propose")
+def dashboard_propose(dataset_id: int):
+    Session = get_sessionmaker()
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise HTTPException(404, "Dataset not found.")
+        cols = s.execute(
+            select(Column).where(Column.dataset_id == dataset_id).order_by(Column.ordinal)
+        ).scalars().all()
+        mets = s.execute(select(Metric).where(Metric.dataset_id == dataset_id)).scalars().all()
+        col_dicts, met_dicts, duckdb_path = (
+            _autodash_columns(cols), [_metric_dict(m) for m in mets], d.duckdb_path)
+        proj = s.get(Project, d.project_id)
+        display_currency = proj.display_currency if proj else None
+    t0 = time.perf_counter()
+    result = autodash.propose(col_dicts, duckdb_path, met_dicts, display_currency=display_currency)
+    seconds = round(time.perf_counter() - t0, 3)
+    return {**result, "seconds": seconds}
+
+
+class TileCreateIn(BaseModel):
+    spec: dict
+    title: str = ""
+
+
+class DashboardCreateIn(BaseModel):
+    tiles: list[TileCreateIn] = Field(default_factory=list, max_length=autodash.MAX_TILES)
+
+
+@router.post("/datasets/{dataset_id}/dashboard/create")
+def dashboard_create(dataset_id: int, body: DashboardCreateIn):
+    Session = get_sessionmaker()
+    created: list[int] = []
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise HTTPException(404, "Dataset not found.")
+        cols = s.execute(
+            select(Column).where(Column.dataset_id == dataset_id).order_by(Column.ordinal)
+        ).scalars().all()
+        mets = s.execute(select(Metric).where(Metric.dataset_id == dataset_id)).scalars().all()
+        col_dicts, met_dicts, duckdb_path, project_id = (
+            _autodash_columns(cols), [_metric_dict(m) for m in mets], d.duckdb_path, d.project_id)
+        proj = s.get(Project, project_id)
+        display_currency = proj.display_currency if proj else None
+        dash = _default_dashboard(s, project_id)
+        existing = s.execute(
+            select(DashboardItem).where(DashboardItem.dashboard_id == dash.id)
+        ).scalars().all()
+        position = len(existing)
+        # Never trust client-supplied sql/chart_spec/currency: re-derive everything from
+        # `spec` against the CURRENT catalog. Only the title is taken as given (length-
+        # capped); an invalid/stale/tampered spec is silently dropped. UI-3a: also dedupe
+        # the batch itself (same measure+aggregation, or identical SQL) before the
+        # MAX_PINS cap, keeping the first -- the same rule propose() applies.
+        rebuilt_tiles = []
+        for tile_in in body.tiles:
+            rebuilt = autodash.build_tile(tile_in.spec, col_dicts, duckdb_path, met_dicts,
+                                           display_currency=display_currency)
+            if rebuilt is None:
+                continue
+            rebuilt_tiles.append({**rebuilt, "spec": tile_in.spec, "title_in": tile_in.title})
+        for rebuilt in autodash.dedupe_tiles(rebuilt_tiles):
+            if position >= MAX_PINS:
+                break
+            title = (rebuilt["title_in"] or rebuilt["title"]).strip()[:200] or rebuilt["title"]
+            ch = Chart(
+                project_id=project_id, dataset_id=dataset_id, title=title,
+                question=rebuilt["question"], sql=rebuilt["sql"],
+                chart_spec=charts_mod.spec_json(rebuilt["chart"]), matched_metric=None,
+                explanation="", currency=rebuilt["currency"], content_version=d.content_version,
+                prompt_version=PROMPT_VERSION, workflow_version=WORKFLOW_VERSION,
+            )
+            s.add(ch)
+            s.flush()
+            s.add(DashboardItem(dashboard_id=dash.id, chart_id=ch.id, position=position))
+            position += 1
+            created.append(ch.id)
+        s.commit()
+    return {"created_chart_ids": created}
+
+
+class TileSpecIn(BaseModel):
+    spec: dict
+
+
+@router.post("/datasets/{dataset_id}/dashboard/explain")
+def dashboard_tile_explain(dataset_id: int, body: TileSpecIn):
+    """INTERACT-1: "What changed" for an unsaved propose() tile. The spec is re-derived
+    against the CURRENT catalog exactly like create() does -- the client's spec only names
+    a column/kind, it never carries SQL."""
+    Session = get_sessionmaker()
+    with Session() as s:
+        d = s.get(Dataset, dataset_id)
+        if d is None:
+            raise HTTPException(404, "Dataset not found.")
+        cols = s.execute(
+            select(Column).where(Column.dataset_id == dataset_id).order_by(Column.ordinal)
+        ).scalars().all()
+        col_dicts, duckdb_path = _autodash_columns(cols), d.duckdb_path
+    rebuilt = autodash.build_tile(body.spec, col_dicts, duckdb_path)
+    if rebuilt is None:
+        raise HTTPException(400, "This tile's spec is no longer valid.")
+    t0 = time.perf_counter()
+    res = worker.run_sql(duckdb_path, rebuilt["sql"])
+    if "ok" not in res:
+        raise HTTPException(400, "This tile's query could not run on the current data.")
+    result = explain_mod.explain_from_sql(rebuilt["sql"], col_dicts, duckdb_path, res["ok"])
+    seconds = round(time.perf_counter() - t0, 3)
+    if result is None:
+        raise HTTPException(
+            400, "This tile has no change to show (not a date-series tile, or fewer than 3 complete periods).")
+    return {**result, "seconds": seconds}
 
 
 @router.post("/charts")
@@ -894,13 +1427,18 @@ def list_charts(project_id: int):
         return [_chart_summary(c) for c in rows]
 
 
-def _render_chart(s, ch: Chart) -> dict:
+def _render_chart(s, ch: Chart, sql_override: str | None = None) -> dict:
     d = s.get(Dataset, ch.dataset_id)
     cols = s.execute(
         select(Column).where(Column.dataset_id == ch.dataset_id).order_by(Column.ordinal)
     ).scalars().all()
     mets = s.execute(select(Metric).where(Metric.dataset_id == ch.dataset_id)).scalars().all()
-    return charts_mod.render(ch, d, cols, mets)
+    # CURRENCY-1: every chart render (reopen, dashboard, dashboard PDF) respects the
+    # chart's own project's display currency the same way /ask does.
+    proj = s.get(Project, ch.project_id)
+    display_currency = proj.display_currency if proj else None
+    return charts_mod.render(ch, d, cols, mets, sql_override=sql_override,
+                             display_currency=display_currency)
 
 
 @router.get("/charts/{chart_id}")
@@ -968,8 +1506,57 @@ def get_dashboard(project_id: int):
         for it in items:
             ch = s.get(Chart, it.chart_id)
             if ch is not None:
-                out.append({"chart_id": ch.id, "title": ch.title, "question": ch.question,
-                            "position": it.position})
+                # Reuses the same render() as "Open" on a saved chart -- one query per item,
+                # the badge (if any) comes from that same result, never a second query.
+                out.append({"item_id": it.id, "chart_id": ch.id, "dataset_id": ch.dataset_id,
+                           "position": it.position, **_render_chart(s, ch)})
+        return {"project_id": project_id, "items": out}
+
+
+class DashboardFilterIn(BaseModel):
+    filters: list[dict]
+
+
+@router.post("/projects/{project_id}/dashboard/filter")
+def filter_dashboard(project_id: int, body: DashboardFilterIn):
+    """PowerBI-style cross-filter: re-render every pinned item, applying only the
+    filters whose dataset_id matches that item's dataset and whose column is an
+    actual confirmed column of it -- never trust a client-supplied column name. A
+    filter that fails to apply (bad column, guard rejects it, query errors) falls back
+    to that one item's normal unfiltered render rather than breaking the dashboard."""
+    Session = get_sessionmaker()
+    with Session() as s:
+        items = _dashboard_items(s, project_id)
+        out = []
+        for it in items:
+            ch = s.get(Chart, it.chart_id)
+            if ch is None:
+                continue
+            cols = s.execute(
+                select(Column).where(Column.dataset_id == ch.dataset_id)
+            ).scalars().all()
+            confirmed_names = {c.name for c in cols if c.confirmed}
+            conds = [
+                {"column": f["column"], "op": f.get("op", "eq"), "value": f["value"]}
+                for f in body.filters
+                if f.get("dataset_id") == ch.dataset_id and f.get("column") in confirmed_names
+            ]
+            sql_override = None
+            if conds:
+                try:
+                    sql_override = sql_validator.apply_filters(ch.sql, conds)
+                except Exception:
+                    sql_override = None
+            # FILTER-FIX: "filtered" tells the UI whether the active filters actually
+            # applied to this item (so it can show "Not filtered" rather than silently
+            # mixing filtered and unfiltered tiles) -- never claim filtered if any
+            # targeting filter failed to apply, and never claim it if none targeted
+            # this item's dataset to begin with.
+            targeted = any(f.get("dataset_id") == ch.dataset_id for f in body.filters)
+            filtered = targeted and sql_override is not None
+            out.append({"item_id": it.id, "chart_id": ch.id, "dataset_id": ch.dataset_id,
+                       "position": it.position, "filtered": filtered,
+                       **_render_chart(s, ch, sql_override)})
         return {"project_id": project_id, "items": out}
 
 
@@ -998,6 +1585,38 @@ def pin_chart(body: PinIn):
         s.add(DashboardItem(dashboard_id=dash.id, chart_id=ch.id, position=len(items)))
         s.commit()
         return {"pinned": True, "chart_id": ch.id}
+
+
+@router.post("/dashboard/items/{item_id}/explain")
+def dashboard_item_explain(item_id: int):
+    """INTERACT-1: "What changed" for a pinned tile. Re-runs the chart's OWN saved SQL
+    (the same guard + worker path as reopening it) -- stale-pin behaviour is unchanged."""
+    Session = get_sessionmaker()
+    with Session() as s:
+        it = s.get(DashboardItem, item_id)
+        if it is None:
+            raise HTTPException(404, "Dashboard item not found.")
+        ch = s.get(Chart, it.chart_id)
+        if ch is None:
+            raise HTTPException(404, "Chart not found.")
+        d = s.get(Dataset, ch.dataset_id)
+        cols = s.execute(
+            select(Column).where(Column.dataset_id == ch.dataset_id).order_by(Column.ordinal)
+        ).scalars().all()
+        col_dicts, duckdb_path, sql = _autodash_columns(cols), d.duckdb_path, ch.sql
+    ok, msg = is_valid(sql)
+    if not ok:
+        raise HTTPException(400, msg)
+    t0 = time.perf_counter()
+    res = worker.run_sql(duckdb_path, sql)
+    if "ok" not in res:
+        raise HTTPException(400, "This chart's saved query could not run on the current data.")
+    result = explain_mod.explain_from_sql(sql, col_dicts, duckdb_path, res["ok"])
+    seconds = round(time.perf_counter() - t0, 3)
+    if result is None:
+        raise HTTPException(
+            400, "This tile has no change to show (not a date-series tile, or fewer than 3 complete periods).")
+    return {**result, "seconds": seconds}
 
 
 @router.post("/dashboard/unpin")

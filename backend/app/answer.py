@@ -12,6 +12,8 @@ import re
 import sqlglot
 from sqlglot import exp
 
+from . import fx
+
 _SYMBOLS = {"GBP": "£", "USD": "$", "EUR": "€", "JPY": "¥"}
 _TEMPORAL_HINT = re.compile(r"(date|month|year|day|week|quarter|time|period)", re.I)
 _DATEISH = re.compile(r"^\s*\d{4}(-\d{2}(-\d{2})?)?")
@@ -187,11 +189,21 @@ def explain_and_next(sql: str, columns: list[str], rows: list[list], shape: str,
 
 def build(sql: str, explanation: str, result: dict, col_meta: dict,
           saved_metrics: list[dict], label: str | None,
-          categories: list[str] | None = None) -> dict:
+          categories: list[str] | None = None, display_currency: str | None = None) -> dict:
     columns, rows = result["columns"], result["rows"]
     shape = classify(columns, rows)
     currency = currency_for(sql, col_meta, saved_metrics)
     value_label = label or _humanize(columns[-1] if columns else "value")
+
+    # CURRENCY-1: the value column is always the last one, in every shape below -- convert
+    # it once here (same rate for the whole result) so every sentence/chart/explain line
+    # built from `rows`/`currency` further down is already in the display currency, with
+    # no change to the formatting logic itself.
+    if currency and display_currency and rows and columns:
+        val_i = len(columns) - 1
+        values, currency = fx.convert_series([r[val_i] for r in rows], currency, display_currency)
+        if currency == display_currency:
+            rows = [list(r[:val_i]) + [v] + list(r[val_i + 1:]) for r, v in zip(rows, values)]
 
     if shape == "empty":
         sentence = "No rows matched that question."

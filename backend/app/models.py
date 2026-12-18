@@ -15,6 +15,9 @@ class Project(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String, unique=True)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    # CURRENCY-1: optional display currency; null means "show each value in its own
+    # confirmed currency" (today's behaviour, unchanged).
+    display_currency: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class Dataset(Base):
@@ -30,6 +33,16 @@ class Dataset(Base):
     # XLSX-1: sha256 of the uploaded source file (xlsx bytes, or the CSV bytes for a CSV
     # upload). content_version above is keyed on the produced CSV text.
     source_file_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+    # DQ-1: cached data-check result (JSON) and the content_version it was computed for.
+    check_version: Mapped[str | None] = mapped_column(String, nullable=True)
+    check_result: Mapped[str | None] = mapped_column(String, nullable=True)
+    # DQ-2: edit operations. edit_version is folded into content_version on every applied
+    # edit (invalidates the SQL cache and the data-check cache in one shared mechanism).
+    # pristine_path/pristine_meta are set once, on the first edit, so "Reset to original"
+    # can restore the working copy exactly (file bytes + catalog column metadata).
+    edit_version: Mapped[int] = mapped_column(Integer, default=0)
+    pristine_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    pristine_meta: Mapped[str | None] = mapped_column(String, nullable=True)
     confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
     # C1: owner opt-in to let eligible short-text columns send their distinct value
     # NAMES (never rows/numbers) to the AI. Default OFF.
@@ -74,6 +87,9 @@ class Metric(Base):
     description: Mapped[str] = mapped_column(String, default="")
     sql: Mapped[str] = mapped_column(String)
     currency: Mapped[str | None] = mapped_column(String, nullable=True)
+    # DQ-2: set when a column this metric's SQL references was dropped. A stale metric is
+    # excluded from the provider payload (Ask + retrieval) and shown as stale in the UI.
+    stale: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
@@ -101,6 +117,9 @@ class MlExperiment(Base):
     status: Mapped[str] = mapped_column(String, default="running")  # running|done|failed
     verdict: Mapped[str | None] = mapped_column(String, nullable=True)
     error: Mapped[str | None] = mapped_column(String, nullable=True)
+    # DQ-3: the dataset content_version this experiment trained on (so a later edit/reset
+    # can be shown as "trained on an earlier version of this data").
+    content_version: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
@@ -121,6 +140,8 @@ class Chart(Base):
     content_version: Mapped[str | None] = mapped_column(String, nullable=True)
     prompt_version: Mapped[str] = mapped_column(String, default="")
     workflow_version: Mapped[str] = mapped_column(String, default="")
+    # DQ-2: set when a column this chart's SQL references was dropped.
+    stale: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
@@ -148,4 +169,15 @@ class Revision(Base):
     description: Mapped[str] = mapped_column(String, default="")
     unit: Mapped[str] = mapped_column(String, default="none")
     currency: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class EditLog(Base):
+    """DQ-2: one row per applied edit operation. No cell values are ever stored here."""
+    __tablename__ = "edit_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset_id: Mapped[int] = mapped_column(ForeignKey("datasets.id"))
+    op: Mapped[str] = mapped_column(String)
+    column_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    affected_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

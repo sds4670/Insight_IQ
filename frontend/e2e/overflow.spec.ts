@@ -85,7 +85,7 @@ for (const v of views) {
 
     await page.goto("/predictions");
     await page.getByRole("button", { name: /run prediction/i }).click();
-    await expect(page.getByText(/Weakly predictive/i)).toBeVisible();
+    await expect(page.getByText(/^A little.$/i)).toBeVisible();
     await assertNoClip(page, `predictions @${v.w}`);
 
     await page.goto("/dashboard"); await page.waitForTimeout(250); await assertNoClip(page, `dashboard @${v.w}`);

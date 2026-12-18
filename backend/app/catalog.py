@@ -44,6 +44,23 @@ _V5_COLUMNS = (
 )
 # XLSX-1 (v7): source file hash (xlsx bytes) kept alongside the produced-CSV content_version.
 _V7_COLUMNS = (("datasets", "source_file_hash", "VARCHAR"),)
+# DQ-1 (v8): cached data-check result, keyed by the content_version it was computed for.
+_V8_COLUMNS = (
+    ("datasets", "check_version", "VARCHAR"),
+    ("datasets", "check_result", "VARCHAR"),
+)
+# DQ-2 (v9): edit operations (the edit_log table is new and created by create_all).
+_V9_COLUMNS = (
+    ("datasets", "edit_version", "INTEGER DEFAULT 0"),
+    ("datasets", "pristine_path", "VARCHAR"),
+    ("datasets", "pristine_meta", "VARCHAR"),
+    ("metrics", "stale", "BOOLEAN DEFAULT 0"),
+    ("charts", "stale", "BOOLEAN DEFAULT 0"),
+)
+# DQ-3 (v10): the dataset content_version an experiment trained on.
+_V10_COLUMNS = (("ml_experiments", "content_version", "VARCHAR"),)
+# CURRENCY-1 (v11): optional per-project display currency.
+_V11_COLUMNS = (("projects", "display_currency", "VARCHAR"),)
 
 
 def _table_columns(conn, table: str) -> set[str]:
@@ -65,7 +82,7 @@ def migrate_catalog(catalog_path: str, target_version: int) -> None:
             datasets = _table_columns(conn, "datasets")
             if datasets and "content_version" not in datasets:
                 conn.execute(text("ALTER TABLE datasets ADD COLUMN content_version VARCHAR"))
-            for table, name, decl in (*_V5_COLUMNS, *_V7_COLUMNS):
+            for table, name, decl in (*_V5_COLUMNS, *_V7_COLUMNS, *_V8_COLUMNS, *_V9_COLUMNS, *_V10_COLUMNS, *_V11_COLUMNS):
                 existing = _table_columns(conn, table)
                 if existing and name not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {decl}"))

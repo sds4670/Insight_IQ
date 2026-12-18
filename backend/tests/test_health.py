@@ -14,17 +14,17 @@ def test_health_returns_status_version_schema():
     body = resp.json()
     assert body["status"] == "ok"
     assert body["version"] == "0.1.0"
-    assert body["schema_version"] == 7
+    assert body["schema_version"] == 11
 
 
-def test_schema_version_row_is_v7_in_sqlite():
+def test_schema_version_row_is_v11_in_sqlite():
     # Independent check: read the catalog file directly, not via the app.
     with TestClient(app):
         pass
     db = Path(settings.catalog_path)
     assert db.exists()
     rows = sqlite3.connect(db).execute("SELECT version FROM schema_version").fetchall()
-    assert rows == [(7,)]
+    assert rows == [(11,)]
 
 
 def test_health_never_returns_llm_key():

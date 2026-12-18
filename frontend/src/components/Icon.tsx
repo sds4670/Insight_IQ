@@ -53,6 +53,21 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M5 15V5a2 2 0 0 1 2-2h10" />
     </>
   ),
+  upload: (
+    <>
+      <path d="M12 16V4M7 9l5-5 5 5" />
+      <path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+    </>
+  ),
+  x: <path d="M6 6l12 12M18 6L6 18" />,
+  alert: (
+    <>
+      <path d="M12 9v4" />
+      <circle cx="12" cy="16.5" r="0.5" fill="currentColor" stroke="none" />
+      <path d="M10.3 3.9 2.7 17a1.8 1.8 0 0 0 1.56 2.7h15.5A1.8 1.8 0 0 0 21.3 17L13.7 3.9a1.8 1.8 0 0 0-3.4 0Z" />
+    </>
+  ),
+  check: <path d="M5 12.5 9.5 17 19 7" />,
 };
 
 export default function Icon({ name, size = 20, ...rest }: { name: keyof typeof PATHS | string; size?: number } & SVGProps<SVGSVGElement>) {

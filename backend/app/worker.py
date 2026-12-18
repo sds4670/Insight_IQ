@@ -35,12 +35,14 @@ def run_sql(
     mem_limit: str = DEFAULT_MEM_LIMIT,
 ) -> dict:
     """Execute `sql` in a child process. Returns {ok|error|detail|message}."""
+    from . import datalock
     req = json.dumps({"path": duckdb_path, "sql": sql, "mem": mem_limit})
     try:
-        proc = subprocess.run(
-            [sys.executable, "-m", "app.worker_cli"],
-            input=req, text=True, capture_output=True, timeout=timeout_s, cwd=_PKG_PARENT,
-        )
+        with datalock.mark_busy(duckdb_path):   # DQ-2: lets a concurrent edit detect us
+            proc = subprocess.run(
+                [sys.executable, "-m", "app.worker_cli"],
+                input=req, text=True, capture_output=True, timeout=timeout_s, cwd=_PKG_PARENT,
+            )
     except subprocess.TimeoutExpired:
         return {"error": "timeout", "message": _CAP_MESSAGES["timeout"]}
 

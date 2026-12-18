@@ -50,6 +50,48 @@ def configured() -> bool:
     return bool(settings.llm_base_url and settings.llm_model and settings.llm_api_key)
 
 
+_CURRENCY_SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {"currency": {"type": ["string", "null"]}},
+    "required": ["currency"],
+}
+
+
+def parse_currency(text: str, supported: list[str]) -> str | None:
+    """CURRENCY-1: does `text` ask to change the display currency, and to which of
+    `supported`? Returns a currency code or None (not a currency request, or the
+    provider isn't configured/failed -- callers already gate this behind a cheap
+    keyword check, so a failure here just means "not recognised", never an error)."""
+    if not configured():
+        return None
+    prompt = (
+        "The user may be asking to change which currency money amounts are shown in. "
+        f"Supported currency codes: {', '.join(supported)}. "
+        "Reply with JSON {\"currency\": <one of those codes, or null if this is not a "
+        "request to change the display currency>}."
+    )
+    body = {
+        "model": settings.llm_model, "temperature": 0,
+        "messages": [{"role": "system", "content": prompt}, {"role": "user", "content": text}],
+        "response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": "currency", "schema": _CURRENCY_SCHEMA, "strict": True},
+        },
+    }
+    try:
+        resp = httpx.post(
+            settings.llm_base_url.rstrip("/") + "/chat/completions", json=body,
+            headers={"Authorization": f"Bearer {settings.llm_api_key}"}, timeout=15.0,
+        )
+        if resp.status_code != 200:
+            return None
+        data = json.loads(resp.json()["choices"][0]["message"]["content"])
+        code = data.get("currency")
+        return code if code in supported else None
+    except Exception:
+        return None
+
+
 def plan(question: str, columns: list[dict], row_count: int, retrieved_docs: list[dict],
          thread: list[dict] | None = None, clarification_choice: str | None = None) -> dict:
     """Ask the provider for a plan. Returns {sql, clarification, choices, explanation}.

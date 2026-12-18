@@ -19,6 +19,7 @@ CALLS = {
     "DATEDIFF": "DATEDIFF('day', {C}, {C})",
     "LEAST": "LEAST({C}, {C})", "GREATEST": "GREATEST({C}, {C})",
     "TRY_STRPTIME": "TRY_STRPTIME({C}, '%Y-%m-%d')",
+    "PERCENTILE_CONT": "QUANTILE_CONT({C}, 0.5)",
     "LAG": "LAG({C}) OVER (ORDER BY {C})", "LEAD": "LEAD({C}) OVER (ORDER BY {C})",
     "ROW_NUMBER": "ROW_NUMBER() OVER (ORDER BY {C})", "RANK": "RANK() OVER (ORDER BY {C})",
 }

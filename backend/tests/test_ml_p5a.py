@@ -143,10 +143,35 @@ def test_predict_job_end_to_end_and_reopen_no_retrain(client):
     assert bad.status_code == 400                         # target in features rejected
 
 
+def test_predict_on_an_unconfirmed_dataset_is_rejected_with_a_plain_message(client):
+    # Before confirm(), only the raw table exists in DuckDB (no typed `data` view) --
+    # launching training must be refused up front with a clear 400, not a raw
+    # CatalogException from export_current_csv's `SELECT * FROM data`.
+    pid = default_project_id(client)
+    ds = upload_csv(client, pid, "toy.csv", _toy(50).to_csv(index=False)).json()
+    r = client.post(f"/api/datasets/{ds['id']}/predict",
+                    json={"task": "regression", "target": "y", "features": ["x1", "x2"]})
+    assert r.status_code == 400
+    assert "confirm" in r.json()["detail"].lower()
+    assert client.get(f"/api/datasets/{ds['id']}/experiments").json() == []  # no row created
+
+
+def test_plain_worker_error_extracts_and_translates_the_known_case():
+    raw = '{"ok": false, "error": "ValueError: dataset too large for a single run"}'
+    msg = ml._plain_worker_error(raw)
+    assert "{" not in msg and "ValueError" not in msg          # never raw JSON or a class name
+    assert "500,000" in msg and "200" in msg                   # states the actual limits
+
+
+def test_plain_worker_error_falls_back_to_a_plain_message_for_anything_else():
+    assert ml._plain_worker_error("Traceback (most recent call last): ...") == "The run failed."
+    assert ml._plain_worker_error('{"ok": true, "verdict": "Yes"}') == "The run failed."
+
+
 def test_fresh_catalog_has_ml_experiments_table(client):
     # The app created the catalog at the current schema with the ml_experiments table.
     body = client.get("/api/health").json()
-    assert body["schema_version"] == 7
+    assert body["schema_version"] == 11
     ds = upload_csv(client, default_project_id(client), "t.csv", _toy(50).to_csv(index=False)).json()
     assert client.get(f"/api/datasets/{ds['id']}/experiments").json() == []
 

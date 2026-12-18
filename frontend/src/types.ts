@@ -23,6 +23,25 @@ export interface Column {
   category_values?: string[];
 }
 
+export interface CheckFinding {
+  severity: "high" | "medium" | "low";
+  kind: string;
+  column: string | null;
+  count: number;
+  message: string;
+}
+
+export interface CheckResult {
+  row_count: number;
+  column_count: number;
+  duplicate_rows: number;
+  date_ranges: { column: string; min: string; max: string }[];
+  findings: CheckFinding[];
+  truncated: boolean;
+  seconds: number;
+  cached: boolean;
+}
+
 export interface Dataset {
   id: number;
   project_id?: number;
@@ -33,7 +52,40 @@ export interface Dataset {
   created_at?: string;
   share_category_values?: boolean;
   import_summary?: string;
+  check_result?: CheckResult | null;
+  has_edits?: boolean;
   columns: Column[];
+}
+
+export interface EditPreviewResult {
+  rows_affected: number;
+  columns_affected: number;
+}
+
+export interface EditLogRow {
+  id: number;
+  op: string;
+  column: string | null;
+  affected_count: number;
+  created_at: string;
+}
+
+export interface AutoDashTile {
+  title: string;
+  question: string;
+  sql: string;
+  chart: ChartSpec;
+  sentence: string;
+  currency: string | null;
+  subtitle: string | null;
+  spec: Record<string, unknown>;
+  badge?: ChangeBadge | null;
+}
+
+export interface AutoDashProposeResult {
+  tiles: AutoDashTile[];
+  message: string | null;
+  seconds: number;
 }
 
 export interface Preview {
@@ -45,6 +97,7 @@ export interface Project {
   id: number;
   name: string;
   is_default: boolean;
+  display_currency?: string | null;
 }
 
 export interface Metric {
@@ -56,8 +109,15 @@ export interface Metric {
   currency: string | null;
 }
 
+export interface DashboardFilter {
+  dataset_id: number;
+  column: string;
+  op: "eq" | "between";
+  value: string | [string, string];
+}
+
 export interface ChartSpec {
-  type: "bar" | "line" | "stat" | "none";
+  type: "bar" | "line" | "pie" | "stat" | "none";
   data?: { name: string; value: number }[];
   x?: string;
   y?: string;
@@ -112,9 +172,62 @@ export interface OpenedChart {
   workflow_version: string;
 }
 
+export interface ChangeBadge {
+  text: string;
+  direction: "up" | "down";
+  pct: number;
+  value: number;
+  prior_value: number;
+  period: string;
+  prior_period: string;
+}
+
+export interface DashboardItemView {
+  item_id: number;
+  chart_id: number;
+  dataset_id: number;
+  title: string;
+  question: string;
+  sql: string;
+  position: number;
+  sentence?: string;
+  refused?: string;
+  chart?: ChartSpec;
+  currency?: string | null;
+  badge?: ChangeBadge | null;
+  filtered?: boolean;
+}
+
 export interface DashboardView {
   project_id: number;
-  items: { chart_id: number; title: string; question: string; position: number }[];
+  items: DashboardItemView[];
+}
+
+export interface ExplainContributorRow {
+  category: string;
+  prior: number;
+  current: number;
+  change: number;
+  share_pct?: number;
+}
+
+export interface ExplainCategory {
+  column: string;
+  rows: ExplainContributorRow[];
+}
+
+export interface ExplainResult {
+  measure_label: string;
+  period: string;
+  prior_period: string;
+  value: number;
+  prior_value: number;
+  change: number;
+  additive: boolean;
+  currency: string | null;
+  categories: ExplainCategory[];
+  cautions: string[];
+  seconds: number;
 }
 
 export interface ThreadTurn {

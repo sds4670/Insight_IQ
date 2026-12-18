@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import Metrics from "./components/Metrics";
+import { ToastProvider } from "./components/ui";
 
 function reply(data: unknown) {
   return Promise.resolve({ ok: true, json: async () => data } as Response);
@@ -22,9 +23,9 @@ beforeEach(() => {
   }) as unknown as typeof fetch;
 });
 
-test("lists metrics for the selected dataset with its SQL", async () => {
-  render(<Metrics projectId={1} />);
+test("lists metrics for the selected dataset and opens its SQL in the edit panel", async () => {
+  render(<ToastProvider><Metrics projectId={1} /></ToastProvider>);
   expect(await screen.findByText(/Net revenue \(GBP\)/)).toBeInTheDocument();
-  expect(screen.getByText(/SELECT SUM\(x\) FROM data/)).toBeInTheDocument();
-  expect(screen.getByLabelText(/Metric SQL/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^edit$/i }));
+  expect(screen.getByLabelText(/Metric SQL/)).toHaveValue("SELECT SUM(x) FROM data");
 });

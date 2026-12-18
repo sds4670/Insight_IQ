@@ -61,7 +61,7 @@ test("a dataset opens with Enter on the name button", async ({ page }) => {
   await page.goto("/datasets");
   await page.getByRole("button", { name: DS.name }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText(/541,909 records/)).toBeVisible();
+  await expect(page.getByText(/541,909 rows/)).toBeVisible();
 });
 
 const views = [{ w: 1280, h: 800 }, { w: 768, h: 1024 }, { w: 390, h: 844 }];
@@ -83,7 +83,7 @@ for (const v of views) {
     await clean(`ask @${v.w}`);
     await page.goto("/predictions");
     await page.getByRole("button", { name: /run prediction/i }).click();
-    await expect(page.getByText(/Weakly predictive/i)).toBeVisible();
+    await expect(page.getByText(/^A little.$/i)).toBeVisible();
     await clean(`predictions @${v.w}`);
     await page.goto("/dashboard"); await clean(`dashboard @${v.w}`);
   });

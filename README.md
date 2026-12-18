@@ -6,6 +6,8 @@ language and get an answer with the exact SQL behind it. Owners can save named m
 run simple predictions (regression / classification), save answers as charts, pin them to a
 per-project dashboard, and export a PDF — all on their own data.
 
+See [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) for how it works.
+
 The LLM is **optional** and its key is **server-side only**. Saved answers and every
 non-LLM feature work without a provider configured. What leaves the machine, and what never
 does, is documented in [docs/SECURITY_AND_PRIVACY.md](docs/SECURITY_AND_PRIVACY.md) — in
@@ -113,6 +115,14 @@ and **reverted**: it fixed none of these and introduced one regression. Details 
   otherwise it stays text.
 - **ML container peak memory was not measured under Docker** (Docker was not running); only a
   local, torch-free worker peak (~303 MB) was measured, against a 2 GB container cap.
+- **Excel import is capped at 200,000 data rows** (CSV stays 1,000,000); import time is
+  minutes and machine-dependent, measured at **~474–580 s for 200,000–541,909 rows**.
+- **No cell-by-cell editing.** Edit data offers whole-column/whole-dataset operations
+  (rename, drop, trim, delete duplicates/missing, find & replace, fill) with preview then
+  confirm — never a spreadsheet-style grid.
+- **Forecast was verified on a synthetic series only** (a labelled 48-month trend+seasonality
+  series), not against a live, real-world forecast; Online Retail itself is too short
+  (~12 months) to forecast and correctly refuses.
 
 ## Built in P4 (measured)
 
@@ -179,6 +189,23 @@ and **reverted**: it fixed none of these and introduced one regression. Details 
 - Docker ML memory (image rebuilt): one prediction + one forecast ran in **8.0 s** wall at a
   peak container memory of **557 MiB of 2048 MiB** (2 GB limit).
 
+## Built in DQ-1 (measured)
+
+- "Check data" on a dataset: missing/distinct counts, type-fail counts (from the existing
+  catalog), whitespace, same-text case variants, IQR outliers and negative values (numeric
+  only), and dataset-level duplicate rows + confirmed-date ranges. All SQL is generated
+  server-side and run through the same guard + read-only worker Ask uses (one addition to
+  the shared function allowlist: `PERCENTILE_CONT`, for IQR quartiles) — 0 provider calls.
+  Findings are plain-worded and ordered by severity; up to 20 example rows per finding are
+  fetched on demand and shown only to the owner. The result is cached per dataset, keyed to
+  its `content_version`, and shown automatically when the dataset is reopened (never
+  auto-run on upload).
+- Verified independently against pandas on Online Retail (541,909 rows × 8 columns): every
+  column's missing count, duplicates (**5,268 extra copies, 10,147 rows involved**),
+  `Description` whitespace (**113,452**), negative `Quantity` (**10,624**), and `UnitPrice`
+  IQR outliers (**39,627**) all matched exactly. The check ran in **5.7 s** at a Python peak
+  of **2 MB** (the scan itself runs in the isolated worker subprocess, not the API process).
+
 ## Not built (and not claimed)
 
 - Clustering; multi-series forecasting; holidays/regressors. The forecast interval is
@@ -186,3 +213,74 @@ and **reverted**: it fixed none of these and introduced one regression. Details 
 - AI-written numbers or narrative: the Explain panel is deterministic (computed from the
   result rows), and the app answers the question asked rather than volunteering findings.
 - User accounts and hosting (this is a local/self-run app).
+
+## Built in DQ-2 (measured)
+
+- Dataset edit operations on the working copy (the original upload is never modified):
+  rename/drop a column, trim whitespace, delete exact-duplicate rows (order-preserving,
+  first occurrence kept) or rows missing a value, find & replace, fill missing values. Each
+  has a read-only preview, then an explicit confirm; apply runs in one DuckDB transaction
+  (a failure leaves the table untouched). Renaming rewrites any saved metric's or pinned
+  chart's SQL (and refuses up front if that would break one); dropping marks referencing
+  metrics/charts stale and excludes them from the next Ask's provider payload. A `:editN`
+  content-version suffix invalidates the SQL cache and the Data-check cache together. "Reset
+  to original" restores the file and the catalog (columns, metric/chart SQL, staleness,
+  row count, content version) from a one-time pristine snapshot.
+- Verified independently against pandas on Online Retail (541,909 rows): deleting exact
+  duplicates matched `pandas.drop_duplicates()` exactly (536,641 rows) in **1.58 s**; trim,
+  find/replace (8,184 matches), and fill all matched pandas; renaming a column and asking
+  the same question showed the expected pattern — re-plan once (content_version changed),
+  then a cache hit with 0 further provider calls, with the same numeric answer before and
+  after the rename; dropping a column used by a saved metric marked it stale; reset restored
+  the original row count and content_version exactly.
+- **Found during build:** DuckDB's cross-process file lock is not reliable on this platform
+  once the API process has opened a dataset's file once (verified empirically) — ingest
+  always does this, so the originally-planned detection would rarely fire. Fixed with a
+  small dependency-free sidecar lock file that the Ask worker marks busy and an edit
+  respects, returning a plain "Dataset is in use" message instead of a stack trace.
+
+## Built in DQ-3 (measured)
+
+- Predictions (regression/classification) now train on the dataset's **current** data
+  (after edits/resets), not a frozen copy of the original upload: the live typed view is
+  exported to a temp CSV right before training and always deleted afterwards, success or
+  failure. Each experiment records the data version it trained on and is flagged once the
+  dataset has since changed.
+- The sidecar lock from DQ-2 is now portable (a content timestamp, not a PID/OS call), so it
+  also works in the Linux Docker image; an abandoned lock expires after 5 minutes.
+- Verified independently against pandas on a 50,000-row Online Retail slice: after
+  `delete_duplicates`, a prediction reported **49,463** rows (== pandas `drop_duplicates()`);
+  after `reset`, it reported the original **50,000** again. Exporting the full 541,909-row
+  dataset for training took **0.24 s**. Docker memory was not measured this stage (out of
+  scope; not running locally).
+
+## Built in AUTO-DASH-1 (measured)
+
+- "Build dashboard" auto-proposes up to 8 tiles from a dataset's **confirmed** columns only
+  — KPI totals, a monthly series, a Top-5-by-category, and a share-of-total — with 0
+  provider calls: every tile's SQL is a fixed template, run through the same guard and
+  read-only worker as Ask, and its chart/currency reuse the existing answer-building code
+  (no new chart types). A tile that fails, is empty, or is all-NULL is dropped, not shown.
+  "Create dashboard" never trusts the client's SQL/chart/currency — only the edited title —
+  and always re-derives everything from the current catalog before saving (see
+  [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)).
+- Verified independently against pandas on Online Retail (541,909 rows): the `Quantity` KPI
+  tile (**5,176,450**) and the Top-5-by-country tile's leader (**United Kingdom**) both
+  matched exactly; the monthly tile correctly excluded the incomplete December 2011 and
+  said so; a created 4-tile dashboard exported an 8-page PDF. Proposing took **2.3 s**.
+
+## Built in INTERACT-1 (measured)
+
+- Date-series tiles (AutoDash's monthly tile, and any pinned chart built from it) get a
+  clickable change badge comparing the last two complete periods, computed from the
+  chart's own already-fetched result (no extra query). Clicking it opens "What changed":
+  the two period totals, up to 3 eligible category columns' top-5 contributors by absolute
+  change (with a share-of-change for additive sum/count measures), and a fixed,
+  cause-free caution line — 0 provider calls, same guard/worker path as Ask. Each
+  contributor has an "Ask about {value}" button that opens Ask with the tile's own
+  question+SQL as the prior follow-up turn (see [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)).
+- Verified independently against pandas on Online Retail (541,909 rows): the monthly
+  Quantity badge (Nov 2011 vs Oct 2011, Dec excluded as incomplete) read **740,286** vs
+  **570,532**, up **29.8%**, and the top-5 country contributors (United Kingdom +186,669,
+  Netherlands -8,568, Germany -4,714, Sweden -4,189, France +3,349) all matched exactly.
+  "What changed" took **2.73 s**.

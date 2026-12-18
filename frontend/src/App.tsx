@@ -12,6 +12,7 @@ import Metrics from "./components/Metrics";
 import Predictions from "./components/Predictions";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
+import { ToastProvider } from "./components/ui";
 import { SAMPLE_DATASET } from "./sample";
 import type { Dataset, Project } from "./types";
 
@@ -59,17 +60,19 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen w-full bg-gray-50">
+    <ToastProvider>
+    <div className="flex h-screen w-full bg-surface-page">
       <Sidebar open={drawerOpen} isMobile={isMobile}
         onClose={() => setDrawerOpen(false)} returnFocusRef={hamburgerRef} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar projects={projects} projectId={projectId} onSwitch={setProjectId}
+          onCreated={(p) => { setProjects((ps) => [...ps, p]); setProjectId(p.id); }}
           drawerOpen={drawerOpen} onToggleDrawer={() => setDrawerOpen((o) => !o)}
           hamburgerRef={hamburgerRef} />
         <main aria-label="Content" inert={modal || undefined}
-          className="flex-1 overflow-y-auto bg-gray-50 p-6 md:p-8">
+          className="flex-1 overflow-y-auto bg-surface-page p-6 md:p-8">
           <Routes>
-            <Route path="/" element={<Home projectId={projectId} />} />
+            <Route path="/" element={<Home projectId={projectId} onUploaded={onUploaded} />} />
             <Route
               path="/confirm"
               element={
@@ -90,5 +93,6 @@ export default function App() {
         </main>
       </div>
     </div>
+    </ToastProvider>
   );
 }

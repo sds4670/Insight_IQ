@@ -2,13 +2,65 @@
 @tailwind components;
 @tailwind utilities;
 
+/* UI-3a design tokens. Light theme values are what the app uses today; the
+   [data-theme="dark"] set is defined for a later stage and not switched on anywhere yet. */
+:root {
+  --surface-page: #f9f9f9;
+  --surface-card: #ffffff;
+  --border-hairline: rgba(11, 11, 11, 0.10);
+  --gridline: #e7e7e7;
+  --axis: #c2c2c2;
+  --ink-primary: #191919;
+  --ink-secondary: #666666;
+
+  /* Colourblind-safe data palette, fixed order -- never cycled/reassigned per chart. */
+  --data-1: #257de0; /* blue -- single-series default */
+  --data-2: #f47230; /* orange */
+  --data-3: #00b894; /* aqua */
+  --data-4: #f2a600; /* yellow */
+  --data-5: #ee7fac; /* magenta */
+  --data-6: #008a17; /* green */
+  --data-7: #6a4ce2; /* violet */
+  --data-8: #ec4647; /* red */
+  --data-other: #9c9c9c; /* neutral gray for a folded "Other" slice */
+
+  --delta-up: #006c10;
+  --delta-down: #dc3c3d;
+}
+
+[data-theme="dark"] {
+  --surface-page: #121212;
+  --surface-card: #1b1b1b;
+  --border-hairline: rgba(255, 255, 255, 0.12);
+  --gridline: #2a2a2a;
+  --axis: #4a4a4a;
+  --ink-primary: #f2f2f2;
+  --ink-secondary: #a0a0a0;
+
+  --data-1: #4e9bf0;
+  --data-2: #ff8a52;
+  --data-3: #2bd1ad;
+  --data-4: #ffc02e;
+  --data-5: #f6a0c4;
+  --data-6: #2fbf4a;
+  --data-7: #8a6cf0;
+  --data-8: #f06a6b;
+  --data-other: #7a7a7a;
+
+  --delta-up: #3ddc5c;
+  --delta-down: #ff6b6b;
+}
+
 @layer base {
   html {
     /* Minimum readable text: 14px base. */
     font-size: 14px;
   }
   body {
-    @apply bg-white text-gray-900 overflow-x-hidden;
-    font-family: system-ui, sans-serif;
+    @apply overflow-x-hidden;
+    background-color: var(--surface-page);
+    color: var(--ink-primary);
+    font-family: "InterVariable", system-ui, sans-serif;
+    font-feature-settings: "cv11", "ss01";
   }
 }

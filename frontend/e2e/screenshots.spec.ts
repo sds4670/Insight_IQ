@@ -115,8 +115,7 @@ for (const vp of VIEWS) {
     await page.getByLabel(/your question/i).fill("revenue by country");
     await page.getByRole("button", { name: /^ask$/i }).click();
     await expect(page.getByText(/Revenue by country/)).toBeVisible();
-    await page.getByRole("button", { name: /more actions/i }).click();
-    await page.getByRole("button", { name: /show details/i }).click();
+    await page.getByText(/^show sql$/i).click();
     await page.waitForTimeout(200); await shot(page, "ask_answer", vp.w);
 
     await base(page, { askError: true });
@@ -128,7 +127,7 @@ for (const vp of VIEWS) {
     await base(page);
     await page.goto("/predictions");
     await page.getByRole("button", { name: /run prediction/i }).click();
-    await expect(page.getByText(/Weakly predictive/i)).toBeVisible();
+    await expect(page.getByText(/^A little.$/i)).toBeVisible();
     await shot(page, "predictions_result", vp.w);
 
     await page.getByLabel("Task").selectOption("forecast");

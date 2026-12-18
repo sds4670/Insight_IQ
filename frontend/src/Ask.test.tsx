@@ -1,14 +1,15 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, expect, test, vi } from "vitest";
 import Ask from "./components/Ask";
+import { ToastProvider } from "./components/ui";
 
 function reply(data: unknown) {
   return Promise.resolve({ ok: true, json: async () => data } as Response);
 }
 
 function renderAsk() {
-  return render(<MemoryRouter><Ask projectId={1} /></MemoryRouter>);
+  return render(<MemoryRouter><ToastProvider><Ask projectId={1} /></ToastProvider></MemoryRouter>);
 }
 
 const STAT = {
@@ -42,13 +43,12 @@ async function askOnce(q = "total revenue") {
   return screen.findByText(/Net revenue is/);
 }
 
-test("asks a question and shows the answer sentence and SQL (via the ⋯ menu)", async () => {
+test("asks a question and shows the answer sentence and SQL (behind the collapsed Show SQL)", async () => {
   renderAsk();
   await askOnce();
-  // SQL is behind Show details, which now lives in the ⋯ menu.
-  expect(screen.queryByText(/SELECT 1 FROM data/)).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /more actions/i }));
-  fireEvent.click(screen.getByRole("button", { name: /show details/i }));
+  // SQL is behind the collapsed "Show SQL" details element.
+  expect(screen.getByText(/SELECT 1 FROM data/)).not.toBeVisible();
+  fireEvent.click(screen.getByText(/^show sql$/i));
   expect(screen.getByText(/SELECT 1 FROM data/)).toBeInTheDocument();
 });
 
@@ -60,20 +60,19 @@ test("Save to charts is not visible by default but is reachable from the ⋯ men
   expect(screen.getByRole("button", { name: /save to charts/i })).toBeInTheDocument();
 });
 
-test("Show details control is not visible by default but is reachable from the ⋯ menu", async () => {
+test("Show SQL is collapsed by default and reveals the SQL when clicked", async () => {
   renderAsk();
   await askOnce();
-  expect(screen.queryByRole("button", { name: /show details/i })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /more actions/i }));
-  expect(screen.getByRole("button", { name: /show details/i })).toBeInTheDocument();
+  expect(screen.getByText(/SELECT 1 FROM data/)).not.toBeVisible();
+  fireEvent.click(screen.getByText(/^show sql$/i));
+  expect(screen.getByText(/SELECT 1 FROM data/)).toBeInTheDocument();
 });
 
-test("a cached answer notes 'no AI call' in Show details; a fresh answer does not", async () => {
+test("a cached answer notes 'no AI call' under Show SQL; a fresh answer does not", async () => {
   mockAnswer({ ...STAT, cached: true });
   renderAsk();
   await askOnce();
-  fireEvent.click(screen.getByRole("button", { name: /more actions/i }));
-  fireEvent.click(screen.getByRole("button", { name: /show details/i }));
+  fireEvent.click(screen.getByText(/^show sql$/i));
   expect(screen.getByText(/Saved answer: no AI call/i)).toBeInTheDocument();
 });
 
@@ -81,8 +80,7 @@ test("a fresh (uncached) answer does not show the 'no AI call' note", async () =
   mockAnswer({ ...STAT, cached: false });
   renderAsk();
   await askOnce();
-  fireEvent.click(screen.getByRole("button", { name: /more actions/i }));
-  fireEvent.click(screen.getByRole("button", { name: /show details/i }));
+  fireEvent.click(screen.getByText(/^show sql$/i));
   expect(screen.queryByText(/no AI call/i)).not.toBeInTheDocument();
 });
 
@@ -186,4 +184,28 @@ test("a suggestion chip on an unconfirmed dataset only fills the box", async () 
   const input = await screen.findByLabelText(/your question/i);
   expect((input as HTMLInputElement).value).toBe("Total revenue by region");
   expect(screen.queryByText(/Net revenue is/)).not.toBeInTheDocument();
+});
+
+test("a currency-change question is intercepted: it sets the project's currency, never calls /api/ask", async () => {
+  const calls: { url: string; method: string }[] = [];
+  globalThis.fetch = vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
+    const u = String(url);
+    calls.push({ url: u, method: init?.method ?? "GET" });
+    if (u.includes("/currency/parse")) return reply({ currency: "USD" });
+    if (u.includes("/currency")) return reply({ id: 1, name: "Default", is_default: true, display_currency: "USD" });
+    if (u.includes("/api/ask")) return reply(STAT);
+    if (u.includes("/suggestions")) return reply({ suggestions: SUGGESTIONS });
+    if (u.includes("/api/datasets")) {
+      return reply([{ id: 1, name: "retail.csv", row_count: 3, confirmed: true, columns: [] }]);
+    }
+    return reply([]);
+  }) as unknown as typeof fetch;
+
+  renderAsk();
+  const input = await screen.findByLabelText(/your question/i);
+  fireEvent.change(input, { target: { value: "show this in dollars instead" } });
+  fireEvent.click(screen.getByRole("button", { name: /^ask$/i }));
+
+  await waitFor(() => expect(calls.some((c) => c.url.includes("/currency") && c.method === "PUT")).toBe(true));
+  expect(calls.some((c) => c.url.includes("/api/ask"))).toBe(false);
 });

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="INSIGHTIQ_", env_file=".env")
 
     catalog_path: str = "data/catalog.db"
-    schema_version: int = 7
+    schema_version: int = 11
     # XLSX-1c: Excel imports are capped lower than CSV (1,000,000) because openpyxl's
     # pure-Python parse is slow. Overridable so tests can exercise the cap quickly.
     xlsx_max_rows: int = 200_000

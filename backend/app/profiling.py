@@ -317,9 +317,12 @@ def profile(csv_path: str, duckdb_path: str) -> tuple[int, list[dict]]:
         con.close()
 
 
-def rebuild_typed_view(duckdb_path: str, confirmed: list[dict]) -> None:
-    """Typed `data` view: TRY_CAST confirmed columns; others stay VARCHAR."""
-    con = _connect(duckdb_path)
+def rebuild_typed_view(duckdb_path: str, confirmed: list[dict], con=None) -> None:
+    """Typed `data` view: TRY_CAST confirmed columns; others stay VARCHAR. Pass an existing
+    connection (DQ-2) to run inside its transaction; the caller then owns closing it."""
+    own = con is None
+    if own:
+        con = _connect(duckdb_path)
     try:
         cols = [c[0] for c in con.execute("DESCRIBE raw").fetchall()]
         by_name = {c["name"]: c for c in confirmed}
@@ -333,7 +336,8 @@ def rebuild_typed_view(duckdb_path: str, confirmed: list[dict]) -> None:
                 exprs.append(f"{c} AS {c}")
         con.execute(f"CREATE OR REPLACE VIEW data AS SELECT {', '.join(exprs)} FROM raw")
     finally:
-        con.close()
+        if own:
+            con.close()
 
 
 def recompute_failed(duckdb_path: str, col: str, sql_type: str,

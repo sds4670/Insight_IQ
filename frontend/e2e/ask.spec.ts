@@ -58,12 +58,12 @@ test("analyst run: moved controls reachable, axe clean, no overflow, text >= 14p
     await page.getByRole("button", { name: /^ask$/i }).click();
     await expect(page.getByText(/Revenue by month/)).toBeVisible();
 
-    // The three relocated controls are reachable from the ⋯ menu.
+    // Save/Visualization are reachable from the ⋯ menu; SQL is its own collapsed control.
     await page.getByRole("button", { name: /more actions/i }).click();
     await expect(page.getByRole("button", { name: /save to charts/i })).toBeVisible();
     await expect(page.getByLabel(/visualization/i)).toBeVisible();
-    await expect(page.getByRole("button", { name: /show details/i })).toBeVisible();
     await page.getByRole("button", { name: /more actions/i }).click();  // toggle the ⋯ menu closed
+    await page.getByText(/^show sql$/i).click();                // expand so its text is scanned
     await page.getByText("Explain this answer").click();       // expand so its text is scanned
     await expect(page.getByText(/3 groups in total/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Revenue by Channel" })).toBeVisible();

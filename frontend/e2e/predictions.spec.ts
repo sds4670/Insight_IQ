@@ -20,7 +20,7 @@ const FORECAST = {
   future: [13, 14, 15, 16, 17, 18], future_low: [11, 12, 13, 14, 15, 16],
   future_high: [15, 16, 17, 18, 19, 20], baseline_mae: 5, ridge_mae: 2, improvement: 0.6,
   verdict: "Yes", interval: 2, holdout: 6, dropped_partial: false,
-  sentence: "The model beats a simple seasonal guess by 60%, so the forecast is likely useful. Forecasts assume the past pattern continues.",
+  sentence: "unused by the component",
   notes: ["The next 6 periods are a refit on all 30 periods; the verdict and error come from a holdout test on the last 6 periods.",
     "The shaded range is an approximate 80% interval (±2)."],
 };
@@ -57,7 +57,7 @@ for (const vp of viewports) {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     await page.goto("/predictions");
     await page.getByRole("button", { name: /run prediction/i }).click();
-    await expect(page.getByText(/Weakly predictive/i)).toBeVisible();
+    await expect(page.getByText(/^A little\.$/i)).toBeVisible();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
@@ -68,7 +68,7 @@ test("Predictions page is axe clean and all text is >= 14px", async ({ page }) =
   await stub(page);
   await page.goto("/predictions");
   await page.getByRole("button", { name: /run prediction/i }).click();
-  await expect(page.getByText(/Weakly predictive/i)).toBeVisible();
+  await expect(page.getByText(/^A little\.$/i)).toBeVisible();
 
   const info = await page.evaluate(() => {
     let min = 999;
@@ -94,7 +94,7 @@ for (const vp of viewports) {
     await page.goto("/predictions");
     await page.getByLabel("Task").selectOption("forecast");
     await page.getByRole("button", { name: /^run$/i }).click();
-    await expect(page.getByText(/forecast is likely useful/i)).toBeVisible();
+    await expect(page.getByText(/Next 6 periods: about/i)).toBeVisible();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -122,7 +122,7 @@ test("Forecast task card is axe clean", async ({ page }) => {
   await page.goto("/predictions");
   await page.getByLabel("Task").selectOption("forecast");
   await page.getByRole("button", { name: /^run$/i }).click();
-  await expect(page.getByText(/forecast is likely useful/i)).toBeVisible();
+  await expect(page.getByText(/Next 6 periods: about/i)).toBeVisible();
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
 });
