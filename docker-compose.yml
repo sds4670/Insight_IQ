@@ -9,6 +9,9 @@ services:
     volumes:
       # Local embedding model, read-only; downloaded once into ./models (gitignored).
       - ./models:/app/models:ro
+      # Catalog (SQLite), per-dataset DuckDB files, and uploads -- without this,
+      # every container restart wipes every project/dataset/prediction.
+      - insightiq-data:/app/data
     deploy:
       resources:
         limits:
@@ -24,3 +27,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+volumes:
+  insightiq-data:
