@@ -15,7 +15,11 @@ services:
     name: insightiq-backend
     runtime: docker
     repo: https://github.com/sds4670/Insight_IQ
-    dockerfilePath: ./backend/Dockerfile
+    # A lighter build than ./backend/Dockerfile: drops torch/sentence-transformers/
+    # faiss (the optional local-embeddings stack, unused here since no model folder
+    # is deployed) so the free plan's build doesn't time out. See
+    # backend/requirements-lite.txt for exactly what's dropped and why.
+    dockerfilePath: ./backend/Dockerfile.render
     dockerContext: ./backend
     plan: free
     healthCheckPath: /api/health

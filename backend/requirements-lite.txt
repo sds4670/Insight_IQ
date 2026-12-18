@@ -1,0 +1,45 @@
+# A deploy-only, lighter dependency set for a small/free-tier host (e.g. Render's
+# free plan) where a long or OOM-killed Docker build is the real constraint.
+#
+# This drops torch/sentence-transformers/transformers/huggingface-hub/tokenizers/
+# safetensors/faiss-cpu -- the local-embeddings RETRIEVAL stack -- because:
+#   1. Retrieval is optional; the app already runs fully without it (embeddings.
+#      available() returns False gracefully when the model folder is absent).
+#   2. The local embedding model under models/ is gitignored and never deployed
+#      to a host like this anyway, so those libraries would sit unused.
+#   3. torch's CPU wheel alone is the dominant cost of the Docker build (size and
+#      install time); dropping it is what actually fixes a free-tier build timeout.
+#
+# Nothing else changes: predictions (scikit-learn/pandas/joblib), Ask's SQL
+# validation (sqlglot) and workflow (langgraph), PDF export (reportlab), and Excel
+# import (openpyxl/defusedxml) are all still here, unmodified from requirements.txt.
+# Keep this file's versions in sync with requirements.txt by hand when either changes.
+fastapi==0.115.6
+uvicorn==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.1
+SQLAlchemy==2.0.36
+duckdb==1.1.3
+python-multipart==0.0.20
+httpx==0.28.1
+
+numpy==2.5.5
+sqlglot==30.35.0
+scikit-learn==1.9.1
+scipy==1.18.1
+
+# P3a: Ask workflow
+langgraph==1.2.24
+langchain-core==1.8.5
+
+# P5a: predictions (CPU; the ML worker imports only these, never the LLM/embeddings)
+pandas==3.1.1
+joblib==1.6.0
+threadpoolctl==3.8.0
+
+# P4: local PDF export (pillow is reportlab's own transitive dependency).
+reportlab==5.1.2
+
+# XLSX-1: Excel import.
+openpyxl==3.1.5
+defusedxml==0.7.1
