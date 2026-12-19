@@ -39,12 +39,13 @@ services:
     buildCommand: npm install && npm run build
     staticPublishPath: ./dist
     routes:
-      # Proxy API calls to the backend service above. If Render had to rename the
-      # backend (name collision), update this URL to match the one it actually
-      # assigned, shown on the backend service's own dashboard page.
+      # Proxy API calls to the backend service above. Render renamed both services
+      # on first deploy (insightiq-backend/-frontend were already taken), so this
+      # points at the actual assigned URL, not the name in `name:` above. If Render
+      # ever renames it again, update this to match the backend service's own URL.
       - type: rewrite
         source: /api/*
-        destination: https://insightiq-backend.onrender.com/api/*
+        destination: https://insightiq-backend-g3o1.onrender.com/api/*
       # React Router: let the SPA handle every other path.
       - type: rewrite
         source: /*
